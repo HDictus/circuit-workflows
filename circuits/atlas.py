@@ -28,6 +28,7 @@ ALIASES = {
     "cAC": "cACint",
 }
 
+
 def _basically_zero(entry):
     """
     cell densities which turned out to be extremely low in visual cortex
@@ -172,8 +173,8 @@ def atlas_hemispheres(atlas_path: Path):
     both = brain_regions.raw > 0
     left = both.copy()
     right = both.copy()
-    right[..., : int(left.shape[-1] / 2)] = False
-    left[..., int(right.shape[-1] / 2) :] = False
+    right[..., :int(left.shape[-1] / 2)] = False
+    left[..., int(right.shape[-1] / 2):] = False
     return left, right
 
 
@@ -204,10 +205,11 @@ class HemisphereMasks(luigi.Task):
 
 
 # Please add your region's layers here, region: regex
-LAYERS = {"Isocortex": [f"@.*{l}$" for l in [1, 2, 3, 4, 5, "6a", "6b"]]}
+LAYERS = {"Isocortex": [f"@.*{layer}$" for layer in [1, 2, 3, 4, 5, "6a", "6b"]]}
 
 
 def is_layer(acro):
+    """Determine whether a region acronym refers to a layer."""
     if acro[-1] in ("123456"):
         return True
     if acro[-2:] in ("6a", "6b"):
@@ -260,9 +262,6 @@ class BrainRegionsNoLayers(luigi.Task):
 
     def output(self):
         return Path(self.atlas_path) / "brain_regions_no_layers.nrrd"
-
-    def complete(self):
-        return self.output().exists()
 
     def run(self):
         regions = layerless_regions(self.atlas_path)
@@ -322,8 +321,8 @@ class CentralColumnMasks(luigi.Task):
         return self.clone(HemisphereMasks)
 
     def _iter_columns(self):
-        for region in self.regions:
-            for radius in self.radii:
+        for region in list(self.regions):
+            for radius in list(self.radii):
                 for hemisphere in ["left", "right"]:
                     yield region, radius, hemisphere
 
