@@ -19,11 +19,9 @@ setup(
     install_requires=[
         "luigi",
         "nexusforge",
-        "circuit-build==5.0.0.dev2",
-        "visual-cortex-analysis",
-        "projectionizer",
-        "analysis-neuro",
-        "bluebrain-models",
+        'numpy',
+        'yaml',
+        'voxcell'
     ],
     extras_require={"docs": ["sphinx", "sphinx-bluebrain-theme"]},
     project_urls={

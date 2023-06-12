@@ -9,9 +9,10 @@ from kgforge.core import KnowledgeGraphForge
 from voxcell import RegionMap, VoxelData
 from voxcell.nexus.voxelbrain import Atlas
 
+# file containing metadata for nexus access
 YMLFILE = Path(__file__).parent / "metadata" / "atlas" / "prod-forge.yml"
 
-
+# some metypes have outdated names in the atlas: we rename them to the latest
 ALIASES = {
     "L3_TPC:B": "L3_TPC:C",
     "L23_ChC": "L23_CHC",
@@ -27,10 +28,6 @@ ALIASES = {
     "cAC": "cACint",
 }
 
-
-# TODO: the atlas files have changed: the heirarchy has been renamed
-
-
 def _basically_zero(entry):
     """
     cell densities which turned out to be extremely low in visual cortex
@@ -43,8 +40,9 @@ def _basically_zero(entry):
 
 
 def create_composition(metypedata, target_path):
+    """Create the composition.yaml file for the atlas metypes."""
     composition = []
-    for i, row in metypedata.iterrows():
+    for _, row in metypedata.iterrows():
         entry = {}
         name = row["distribution.name"]
         if name.endswith(".nrrd"):
@@ -63,9 +61,9 @@ def create_composition(metypedata, target_path):
         if traits["layer"] == "L23":
             traits["layer"] = "L2"
             entry["region"] = "@.*2$"
-            newtraits = dict(**traits)
+            newtraits = {**traits}
             newtraits["layer"] = "L3"
-            newentry = dict(**entry)
+            newentry = {**entry}
             newentry["traits"] = newtraits
             newentry["region"] = "@.*3$"
             composition.append(newentry)
@@ -76,10 +74,12 @@ def create_composition(metypedata, target_path):
             entry["traits"][trait] = ALIASES.get(value, value)
     composition = [entry for entry in composition if not _basically_zero(entry)]
 
-    yml.dump({"version": "v2", "neurons": composition}, open(target_path, "w"))
+    with open(target_path, 'w', encoding='utf-8') as ymlfile:
+        yml.dump({"version": "v2", "neurons": composition}, ymlfile)
 
 
 class DownloadAtlas(luigi.Task):
+    """Download all atlas files from nexus and place them in atlas_path."""
 
     atlas_path = luigi.Parameter()
     token = luigi.Parameter()
@@ -89,7 +89,9 @@ class DownloadAtlas(luigi.Task):
         forge = KnowledgeGraphForge(
             str(YMLFILE), token=self.token, endpoint=endpoint, bucket="bbp/atlas"
         )
-        atlas_release_id = "https://bbp.epfl.ch/neurosciencegraph/data/4906ab85-694f-469d-962f-c0174e901885"
+        atlas_release_id = (
+            "https://bbp.epfl.ch/neurosciencegraph/data/4906ab85-694f-469d-962f-c0174e901885"
+        )
         atlas_release = forge.retrieve(atlas_release_id)
         resources = forge.search(
             {"atlasRelease": {"@id": atlas_release_id}, "type": "VolumetricDataLayer"},
@@ -123,6 +125,8 @@ class DownloadAtlas(luigi.Task):
         return (Path(self.atlas_path) / "composition.yaml").exists()
 
 
+# many filenames output by the atlas on nexus are incompatible with circuit-build
+# so we have to rename them.
 # Be forewarned that nexus changes atlas filenames all the time.
 # So we will need to edit this often.
 FILENAME_MAPPING = {
@@ -150,7 +154,6 @@ class MoveFilesToRequiredNames(luigi.Task):
         return self.clone(DownloadAtlas)
 
     def run(self):
-        # TODO: ideally this should use self.input() and self.output()
         atlas_path = Path(self.atlas_path)
         for downloaded_path, required_path in FILENAME_MAPPING.items():
             shutil.move(atlas_path / downloaded_path, atlas_path / required_path)
@@ -163,9 +166,10 @@ class MoveFilesToRequiredNames(luigi.Task):
 
 
 def atlas_hemispheres(atlas_path: Path):
+    """Return masks of the left and right hemispheres for the atlas at atlas_path."""
     atlas_path = Path(atlas_path)
-    br = VoxelData.load_nrrd(atlas_path / "brain_regions.nrrd")
-    both = br.raw > 0
+    brain_regions = VoxelData.load_nrrd(atlas_path / "brain_regions.nrrd")
+    both = brain_regions.raw > 0
     left = both.copy()
     right = both.copy()
     right[..., : int(left.shape[-1] / 2)] = False
@@ -174,7 +178,9 @@ def atlas_hemispheres(atlas_path: Path):
 
 
 class HemisphereMasks(luigi.Task):
+    """Create nrrd files for each hemisphere in the atlas.
 
+    This is necessary if you want to build just one hemisphere."""
     atlas_path = luigi.Parameter()
     token = luigi.Parameter()
 
@@ -192,9 +198,9 @@ class HemisphereMasks(luigi.Task):
     def run(self):
         left, right = atlas_hemispheres(self.atlas_path)
         left_file, right_file = self.output()
-        br = VoxelData.load_nrrd(Path(self.atlas_path) / "brain_regions.nrrd")
-        br.with_data(np.uint8(left)).save_nrrd(str(left_file))
-        br.with_data(np.uint8(right)).save_nrrd(str(right_file))
+        brain_regions = VoxelData.load_nrrd(Path(self.atlas_path) / "brain_regions.nrrd")
+        brain_regions.with_data(np.uint8(left)).save_nrrd(str(left_file))
+        brain_regions.with_data(np.uint8(right)).save_nrrd(str(right_file))
 
 
 # Please add your region's layers here, region: regex
@@ -214,12 +220,13 @@ def _nonlayer_parent(rmap, id_):
 
 
 def layerless_regions(atlas_dir: Path):
+    """Return a numpy ndarray of the region annotation excluding layers."""
     atlas_dir = Path(atlas_dir)
     print("write no layers brain regions")
     atlas = Atlas.open(str(atlas_dir))
-    br = VoxelData.load_nrrd(atlas_dir / "brain_regions.nrrd")
+    brain_regions = VoxelData.load_nrrd(atlas_dir / "brain_regions.nrrd")
     rmap = RegionMap.load_json(atlas_dir / "hierarchy.json")
-    regions = br.raw.copy()
+    regions = brain_regions.raw.copy()
     for region, regexs in LAYERS.items():
         regids = rmap.find(region, with_descendants=True, attr="acronym")
         for regex in regexs:
@@ -240,7 +247,11 @@ def layerless_regions(atlas_dir: Path):
 
 
 class BrainRegionsNoLayers(luigi.Task):
+    """Create a .nrrd file containing brain region ids of regions which are not layers.
 
+    This file is required for circuit building, otherwise every cell will have the layer number
+    in its region name, making region querying much more complicated.
+    """
     atlas_path = luigi.Parameter()
     token = luigi.Parameter()
 
@@ -255,16 +266,23 @@ class BrainRegionsNoLayers(luigi.Task):
 
     def run(self):
         regions = layerless_regions(self.atlas_path)
-        br = VoxelData.load_nrrd(Path(self.atlas_path) / "brain_regions.nrrd")
-        br.with_data(regions).save_nrrd(str(self.output()))
+        brain_regions = VoxelData.load_nrrd(Path(self.atlas_path) / "brain_regions.nrrd")
+        brain_regions.with_data(regions).save_nrrd(str(self.output()))
 
     def complete(self):
         return self.output().exists()
 
 
 def central_column_mask(
-    hemisphere_mask: VoxelData, direction_vectors: VoxelData, radius: float
+        hemisphere_mask: VoxelData, direction_vectors: VoxelData, radius: float,
 ) -> np.array:
+    """Create a mask of all voxels within radius micrometers of the center of a region.
+
+    Arguments:
+        hemisphere_mask: region mask for one hemisphere
+        direction_vectors: direction vectors nrrd file containing principal axis
+        radius: radius of column to take in um
+    """
     voxel_positions = hemisphere_mask.indices_to_positions(
         np.transpose(np.nonzero(hemisphere_mask.raw))
     )
@@ -294,7 +312,7 @@ DEFAULT_COLUMN_RADII = [300.0, 500.0]
 
 
 class CentralColumnMasks(luigi.Task):
-
+    """Create columns used to specify targets for circuit calibration procedures."""
     atlas_path = luigi.Parameter()
     token = luigi.Parameter()
     regions = luigi.ListParameter(default=DEFAULT_COLUMN_REGIONS)
@@ -337,6 +355,7 @@ class CentralColumnMasks(luigi.Task):
 
 
 class CompleteAtlas(luigi.Task):
+    """Download an atlas and prepare it for circuit building."""
 
     atlas_path = luigi.Parameter()
     token = luigi.Parameter()
