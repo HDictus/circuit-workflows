@@ -1,0 +1,5 @@
+include:
+  - project: nse/ci
+    file: /ci/pipelines/circuits.circuits-team-workflow.yml
+    ref: circuits-team-workflow
+
