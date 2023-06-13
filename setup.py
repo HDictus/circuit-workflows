@@ -20,7 +20,7 @@ setup(
         "luigi",
         "nexusforge",
         'numpy',
-        'yaml',
+        'pyyaml',
         'voxcell'
     ],
     extras_require={"docs": ["sphinx", "sphinx-bluebrain-theme"]},
