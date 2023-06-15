@@ -336,7 +336,7 @@ class CentralColumnMasks(luigi.Task):
         return all(Path(path).exists() for path in self.output())
 
     def run(self):
-        atlas = Atlas.open(self.atlas_path)
+        atlas = Atlas.open(str(self.atlas_path))
         direction_vectors = atlas.load_data("direction-vectors")
         for filename, (region, radius, hemisphere) in zip(
             self.output(), self._iter_columns()
