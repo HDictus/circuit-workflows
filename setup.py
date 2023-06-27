@@ -21,7 +21,9 @@ setup(
         "nexusforge",
         'numpy',
         'pyyaml',
-        'voxcell'
+        'voxcell',
+        'circuit-build',
+        'bluepysnap',
     ],
     extras_require={"docs": ["sphinx", "sphinx-bluebrain-theme"]},
     project_urls={

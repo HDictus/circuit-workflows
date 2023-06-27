@@ -1,0 +1,50 @@
+bAC_L6BTC:
+  all: 2
+bIR_L23BTC:
+  all: 1
+bIR_L4BTC:
+  all: 0.5
+bIR_L5BP:
+  all: 2
+bNAC_L23NGC:
+  all: 1
+bSTUT_L5NBC:
+  all: 2.455745290000895
+cACint_L23MC:
+  all: 0.8
+cADpyr_L2IPC:
+  all: 7
+cADpyr_L2IPC_4:
+  all: 8
+cADpyr_L2TPC_4:
+  all: 3
+cADpyr_L3TPC:
+  all: 5
+cADpyr_L4TPC:
+  all: 3
+cADpyr_L4UPC:
+  all: 5
+cADpyr_L5TPC:
+  all: 6
+cADpyr_L6HPC:
+  all: 3
+cIR_L2SBC:
+  all: 2
+cIR_L5DBC:
+  all: 1.5
+cNAC_L23BTC:
+  all: 0.7
+cNAC_L23NGC:
+  all: 1
+cSTUT_L23NGC:
+  all: 4.886725061793654
+cSTUT_L6NGC:
+  all: 1.0
+dNAC_L23SBC:
+  all: 0.8
+dNAC_L23SBC_4:
+  all: 0.8
+dSTUT_L23BP:
+  all: 1.5
+dSTUT_L2SBC:
+  all: 2.284374044710649

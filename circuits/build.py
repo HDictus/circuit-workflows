@@ -1,10 +1,15 @@
 import luigi
-import os
+import subprocess
 import shutil
+import sys
+import os
 from pathlib import Path
+from circuit_build.cli import run, cli
+import click
 from circuits import atlas
 from circuits import calibrate
 import yaml
+
 
 
 def write_manifest(bioname_path: Path, atlas_path):
@@ -12,6 +17,7 @@ def write_manifest(bioname_path: Path, atlas_path):
     man = dict(
         common=dict(
             atlas=str(atlas_path),
+            # TODO: parameterize
             region='VISp',
             # TODO: parameterize
             mask='left-hemisphere',
@@ -51,12 +57,10 @@ def write_manifest(bioname_path: Path, atlas_path):
     yaml.dump(man, open(bioname_path / 'MANIFEST.yaml', 'w'))
 
 
-
 class CopyRecipe(luigi.Task):
 
     bioname_path = luigi.Parameter()
     atlas_path = luigi.Parameter()
-
     def requires(self):
         return self.clone(atlas.CompleteAtlas)
 
@@ -65,10 +69,17 @@ class CopyRecipe(luigi.Task):
         shutil.copytree(Path(__file__).parent.parent / 'recipe',
                         bioname_path)
         shutil.copy(Path(self.atlas_path / 'composition.yaml'),
-                    bioname_path / 'composition.yaml')
+                    bioname_path / 'cell_composition.yaml')
+        print("copying .git to bioname to fool circuit-build...")
+        shutil.copytree(Path(__file__).parent.parent / '.git',
+                        bioname_path / '.git')
+
 
     def complete(self):
-        return (Path(self.bioname_path) / 'composition.yaml').exists()
+        return all([
+            (Path(self.bioname_path) / 'cell_composition.yaml').exists(),
+            (Path(self.bioname_path) / '.git').exists()
+        ])
 
 
 class WriteManifest(luigi.Task):
@@ -84,56 +95,79 @@ class WriteManifest(luigi.Task):
 
     def complete(self):
         return (Path(self.bioname_path) / 'MANIFEST.yaml').exists()
-        
+
 
 class BuildStructural(luigi.Task):
 
     bioname_path = luigi.Parameter()
     circuit_dir = luigi.Parameter()
-    
+
     def requires(self):
         return self.clone(
             WriteManifest, atlas_path=Path(self.circuit_dir) / '.atlas')
 
     def run(self):
         cluster_config_path = Path(self.bioname_path) / 'cluster.yaml'
-        os.system(
-            "circuit-build run structural "
-            f"--bioname {self.bioname_path} --cluster-config={cluster_config_path}"
+        os.chdir(self.circuit_dir)
+        subprocess.run(
+            ["circuit-build",
+             "run",
+             "structural",
+             "--bioname", f"{self.bioname_path}",
+             "--cluster-config", f"{cluster_config_path}",
+             "--rerun-incomplete"],
+            check=True
         )
 
     def output(self):
-        return Path(self.circuit_dir) / 'sonata' / 'struct_circuit_config.json'
+        return Path(self.circuit_dir) / 'CircuitConfig_struct'
 
     def complete(self):
-        return self.output().exists()
+        # TODO: node population name getting in the way again. parameterize
+        struct_connectome = (
+            Path(self.circuit_dir) / 'sonata' / 'networks' / 'edges' / 'structural'
+            / 'V1_neurons__V1_neurons__chemical_synapse' / 'edges.h5'
+        )
+        nodes_file = (
+            Path(self.circuit_dir) / 'sonata' / 'networks' / 'nodes' / 'V1_neurons' / 'nodes.h5'
+        )
+        return struct_connectome.exists() and nodes_file.exists() and self.output().exists()
 
 
 class BuildFunctional(luigi.Task):
 
     bioname_path = luigi.Parameter()
     circuit_dir = luigi.Parameter()
-    
+
     def requires(self):
         return self.clone(calibrate.S2fRecipe)
 
     def run(self):
         cluster_config_path = Path(self.bioname_path) / 'cluster.yaml'
-        os.system(
-            "circuit-build run functional "
-            f"--bioname {self.bioname_path} --cluster-config={cluster_config_path}"
-        )
+        os.chdir(self.circuit_dir)
+        subprocess.run(
+            ["circuit-build",
+             "run",
+             "functional",
+             "--bioname", f"{self.bioname_path}",
+             f"--cluster-config={cluster_config_path}",
+             "--rerun-incomplete"],
+            check=True)
+
 
     def output(self):
         return Path(self.circuit_dir) / "sonata" / "circuit_config.json"
+
+    def complete(self):
+        edges = (Path(self.circuit_dir) / 'sonata' / 'networks' / 'edges' /
+                 'functional' / "V1_neurons__V1_neurons__chemical_synapse" / "edges.h5")
+        return self.output().exists() and edges.exists()
 
 
 class BuildCircuit(luigi.Task):
 
     circuit_dir = luigi.Parameter()
-    
+
     def requires(self):
         return self.clone(
             BuildFunctional, bioname_path=Path(self.circuit_dir) / 'bioname')
-
-    
