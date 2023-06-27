@@ -1,0 +1,83 @@
+{
+  "mechanisms": {
+    "all": {
+      "mech": ["pas"]
+    }, 
+    "allact": {
+      "mech": ["CaDynamics_DC0", "Ca_HVA2", "Ca_LVAst", "SK_E2", "StochKv3"]
+    }, 
+    "somaxon": {
+      "mech": ["NaTg", "SKv3_1", "K_Pst", "K_Tst"]
+    }, 
+    "somadend": {
+      "mech": ["Ih"]
+    }
+  }, 
+  "distributions": {
+    "exp": {
+      "fun": "(-0.8696 + 2.087*math.exp(({distance})*0.0031))*{value}",
+      "__comment": "distribution based on Kole et al. 2006"
+    }
+  }, 
+  "parameters": {
+    "__comment": "define constants as single values and params to optimize as tuples of bounds: [lower, upper]", 
+    "global": [
+      {"name": "v_init", "val": -80},
+      {"name": "celsius", "val": 34}
+    ], 
+    "myelinated": [
+      {"name": "cm", "val": 0.02}
+    ], 
+    "all": [
+      {"name": "Ra", "val": 100},
+      {"name": "g_pas", "val": 8.7993914266650718e-05},
+      {"name": "e_pas", "val": -70.840791699354725}
+    ], 
+    "allact": [
+      {"name": "cm", "val": 1},
+      {"name": "gamma_StochKv3", "val": 30}
+    ], 
+    "axonal": [
+      {"name": "ena", "val": 50},
+      {"name": "ek", "val": -90},
+      {"name": "vshifth_NaTg", "val": 10},
+      {"name": "vshifth_NaTg", "val": 10},
+      {"name": "slopem_NaTg", "val": 9},
+      {"name": "gNaTgbar_NaTg", "val": 0.71099580702220577},
+      {"name": "gK_Pstbar_K_Pst", "val": 0.63819210471722554},
+      {"name": "gK_Tstbar_K_Tst", "val": 0.022289023297539866},
+      {"name": "gSKv3_1bar_SKv3_1", "val": 0.28178532755686281},
+      {"name": "gCa_HVAbar_Ca_HVA2", "val": 0.00018988503473868083},
+      {"name": "gCa_LVAstbar_Ca_LVAst", "val": 0.0022778735642528434},
+      {"name": "gamma_CaDynamics_DC0", "val": 0.0053601280585344781},
+      {"name": "decay_CaDynamics_DC0", "val": 321.14559368841918},
+      {"name": "gSK_E2bar_SK_E2", "val": 0.019977987212490424},
+      {"name": "gkbar_StochKv3", "val": 0.071139110286991769, "stage": [2]}
+    ], 
+    "somadend": [
+      {"name": "gIhbar_Ih", "val": 4.9895492195720596e-07, "dist": "exp", "__comment": "distribution starts in soma (uniform) and spreads exponentially to dendrites"},
+      {"name": "gCa_HVAbar_Ca_HVA2", "val": 0.00022572670178736505},
+      {"name": "gCa_LVAstbar_Ca_LVAst", "val": 0.0026880444670916224}
+    ], 
+    "alldend": [
+      {"name": "ek", "val": -90},
+      {"name": "gSK_E2bar_SK_E2", "val": 0.026984559443003629},
+      {"name": "gkbar_StochKv3", "val": 4.0887186850107357e-05, "stage": [2]}
+    ], 
+    "somatic": [
+      {"name": "ena", "val": 50},
+      {"name": "ek", "val": -90},
+      {"name": "vshiftm_NaTg", "val": 13},
+      {"name": "vshifth_NaTg", "val": 15},
+      {"name": "slopem_NaTg", "val": 7},
+      {"name": "gNaTgbar_NaTg", "val": 0.00073595654074067268},
+      {"name": "gK_Pstbar_K_Pst", "val": 0.12818858946870054},
+      {"name": "gK_Tstbar_K_Tst", "val": 0.092808811629609772},
+      {"name": "gSKv3_1bar_SKv3_1", "val": 0.38527878864644854},
+      {"name": "gamma_CaDynamics_DC0", "val": 0.006928873788915782},
+      {"name": "decay_CaDynamics_DC0", "val": 359.90590296698042},
+      {"name": "gSK_E2bar_SK_E2", "val": 0.072156117302201908},
+      {"name": "gkbar_StochKv3", "val": 0.0011001433700881264, "stage": [2]}
+    ]
+  }
+}
