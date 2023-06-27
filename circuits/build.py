@@ -55,7 +55,6 @@ class CopyComposition(luigi.Task):
 
     bioname_path = luigi.Parameter()
     atlas_path = luigi.Parameter()
-
     def requires(self):
         return self.clone(atlas.CompleteAtlas), self.clone(CopyRecipe)
 
@@ -63,9 +62,16 @@ class CopyComposition(luigi.Task):
         bioname_path = Path(self.bioname_path)
         shutil.copy(Path(self.atlas_path / 'composition.yaml'),
                     bioname_path / 'cell_composition.yaml')
+        print("copying .git to bioname to fool circuit-build...")
+        shutil.copytree(Path(__file__).parent.parent / '.git',
+                        bioname_path / '.git')
+
 
     def complete(self):
-        return (Path(self.bioname_path) / 'cell_composition.yaml').exists()
+        return all([
+            (Path(self.bioname_path) / 'cell_composition.yaml').exists(),
+            (Path(self.bioname_path) / '.git').exists()
+        ])
 
 
 @requires(CopyComposition)
