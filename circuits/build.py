@@ -1,63 +1,69 @@
-import luigi
-import subprocess
-import shutil
-import sys
+"""Tasks for circuit building."""
 import os
+import shutil
+import subprocess
 from pathlib import Path
-from circuit_build.cli import run, cli
-import click
-from circuits import atlas
-from circuits import calibrate
+
+import luigi
 import yaml
 
+from circuits import atlas, calibrate
 
 
-def write_manifest(bioname_path: Path, atlas_path):
+# TODO: this is worth writing automated tests for
+def write_manifest(bioname_path, atlas_path):
+    """Create a MANIFEST.yaml file in the given bioname for the given atlas."""
     emodels = str(bioname_path / 'emodels')
-    man = dict(
-        common=dict(
-            atlas=str(atlas_path),
+    man = {
+        "common":{
+            "atlas": str(atlas_path),
             # TODO: parameterize
-            region='VISp',
-            # TODO: parameterize
-            mask='left-hemisphere',
-            synthesis=True,
-            morph_release='/gpfs/bbp.cscs.ch/project/proj82/scratch/home/arnaudon/axon_morph_release',
-            emodel_release=emodels,
-            # TODO: should become a parameter
-            node_population_name='V1_neurons',
-            edge_population_name='V1_neurons__V1_neurons__chemical_synapse',
-            synthesize_emodel_release=emodels
-        ),
-        place_cells=dict(
-            soma_placement='basic',
-            density_factor=1.0,
-            atlas_property=dict(region='~brain_regions_no_layers',
-                                hemisphere='FAST-HEMISPHERE'),
-            # TODO: layer will depend on region
-            sort_by=['region', 'hemisphere', 'layer', 'mtype', 'etype'],
-            seed=0),
-        choose_morphologies=dict(
-            scales=[0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3],
-            alpha=1.0,
-            seed=0),
-        assign_morphologies=dict(
-            max_drop_ratio=0.1,
-            seed=0),
-        synthesize_morphologies=dict(
-            max_drop_ratio=0.1,
-            seed=42,
-            scaling_jitter_std=0.2,
-            rotational_jitter_std=10.0,
-            out_debug_data='synthesis_debug.pkl',
-            log_level='info',
-            max_files_per_dir=10000),
-        targetgen=dict(targets='targets.yaml')
-    )
-    yaml.dump(man, open(bioname_path / 'MANIFEST.yaml', 'w'))
+           "region": 'VISp',
+            #"TODO": parameterize
+           "mask": 'left-hemisphere',
+           "synthesis": True,
+           "morph_release": (
+                '/gpfs/bbp.cscs.ch/project/proj82/'
+                'scratch/home/arnaudon/axon_morph_release'),
+           "emodel_release": emodels,
+            #"TODO": should become a parameter
+           "node_population_name": 'V1_neurons',
+           "edge_population_name": 'V1_neurons__V1_neurons__chemical_synapse',
+           "synthesize_emodel_release": emodels
+        },
+       "place_cells": {
+           "soma_placement": 'basic',
+           "density_factor": 1.0,
+           "atlas_property": {
+               "region": '~brain_regions_no_layers',
+               "hemisphere": 'FAST-HEMISPHERE'},
+            #"TODO": layer will depend on region
+           "sort_by": ['region', 'hemisphere', 'layer', 'mtype', 'etype'],
+           "seed": 0},
+       "choose_morphologies": {
+           "scales": [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3],
+           "alpha": 1.0,
+           "seed": 0},
+       "assign_morphologies": {
+           "max_drop_ratio": 0.1,
+           "seed": 0},
+       "synthesize_morphologies": {
+           "max_drop_ratio": 0.1,
+           "seed": 42,
+           "scaling_jitter_std": 0.2,
+           "rotational_jitter_std": 10.0,
+           "out_debug_data": 'synthesis_debug.pkl',
+           "log_level": 'info',
+           "max_files_per_dir": 10000},
+       "targetgen": {
+           "targets": 'targets.yaml'}
+    }
+    with open(bioname_path / 'MANIFEST.yaml', 'w', encoding='utf8') as manifestfile:
+        yaml.dump(man, manifestfile)
 
 
 class CopyRecipe(luigi.Task):
+    """Copy circuit recipe from this repository to the target bioname."""
 
     bioname_path = luigi.Parameter()
     atlas_path = luigi.Parameter()
@@ -83,6 +89,7 @@ class CopyRecipe(luigi.Task):
 
 
 class WriteManifest(luigi.Task):
+    """Write a manifest file for the circuit in the target bioname."""
 
     bioname_path = luigi.Parameter()
     atlas_path = luigi.Parameter()
@@ -98,6 +105,7 @@ class WriteManifest(luigi.Task):
 
 
 class BuildStructural(luigi.Task):
+    """Build a structural connectome for the circuit."""
 
     bioname_path = luigi.Parameter()
     circuit_dir = luigi.Parameter()
@@ -135,6 +143,7 @@ class BuildStructural(luigi.Task):
 
 
 class BuildFunctional(luigi.Task):
+    """Use the results of s2f calibration to build a functional circuit."""
 
     bioname_path = luigi.Parameter()
     circuit_dir = luigi.Parameter()
@@ -165,6 +174,7 @@ class BuildFunctional(luigi.Task):
 
 
 class BuildCircuit(luigi.Task):
+    """Build a circuit at circuit_dir."""
 
     circuit_dir = luigi.Parameter()
 
