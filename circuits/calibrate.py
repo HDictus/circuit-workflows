@@ -1,10 +1,10 @@
-import luigi
+"""Perform circuit calibration steps."""
 import subprocess
-from circuits import build
 from pathlib import Path
-import bluepysnap as bp
-import json
 
+import luigi
+
+from circuits import build
 
 s2f_script = Path(__file__).parent / "bash_scripts" / 's2f.bash'
 
