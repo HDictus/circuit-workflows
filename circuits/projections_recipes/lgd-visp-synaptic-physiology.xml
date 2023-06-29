@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<blueColumn>
+    <NeuronTypes>
+        <StructuralType id="L1_DAC" spineLength="2.5"/>
+        <StructuralType id="L1_NGC-DA" spineLength="2.5"/>
+        <StructuralType id="L1_NGC-SA" spineLength="2.5"/>
+        <StructuralType id="L1_HAC" spineLength="2.5"/>
+        <StructuralType id="L1_LAC" spineLength="2.5"/>
+        <StructuralType id="L1_SAC" spineLength="2.5"/>
+        <StructuralType id="L2_TPC:A" spineLength="2.5"/>
+        <StructuralType id="L2_TPC:B" spineLength="2.5"/>
+        <StructuralType id="L2_IPC" spineLength="2.5"/>
+        <StructuralType id="L23_MC" spineLength="2.5"/>
+        <StructuralType id="L23_BTC" spineLength="2.5" />
+        <StructuralType id="L23_DBC" spineLength="0.5"/>
+        <StructuralType id="L23_BP" spineLength="0.5"/>
+        <StructuralType id="L23_NGC" spineLength="0.5"/>
+        <StructuralType id="L23_LBC" spineLength="2.5"/>
+        <StructuralType id="L23_NBC" spineLength="2.5"/>
+        <StructuralType id="L23_SBC" spineLength="2.5"/>
+        <StructuralType id="L23_CHC" spineLength="2.5"/>
+        <StructuralType id="L3_TPC:A" spineLength="2.5"/>
+        <StructuralType id="L3_TPC:C" spineLength="2.5"/>
+        <StructuralType id="L23_MC" spineLength="2.5"/>
+        <StructuralType id="L23_BTC" spineLength="2.5"/>
+        <StructuralType id="L23_DBC" spineLength="0.5"/>
+        <StructuralType id="L23_BP" spineLength="0.5"/>
+        <StructuralType id="L23_NGC" spineLength="0.5"/>
+        <StructuralType id="L23_LBC" spineLength="2.5"/>
+        <StructuralType id="L23_NBC" spineLength="2.5"/>
+        <StructuralType id="L23_SBC" spineLength="2.5"/>
+        <StructuralType id="L23_CHC" spineLength="2.5"/>
+        <StructuralType id="L4_TPC" spineLength="2.5"/>
+        <StructuralType id="L4_UPC" spineLength="2.5"/>
+        <StructuralType id="L4_SSC" spineLength="2.5"/>
+        <StructuralType id="L4_MC" spineLength="2.5"/>
+        <StructuralType id="L4_BTC" spineLength="2.5"/>
+        <StructuralType id="L4_DBC" spineLength="0.5"/>
+        <StructuralType id="L4_BP" spineLength="0.5"/>
+        <StructuralType id="L4_NGC" spineLength="0.5"/>
+        <StructuralType id="L4_LBC" spineLength="2.5"/>
+        <StructuralType id="L4_NBC" spineLength="2.5"/>
+        <StructuralType id="L4_SBC" spineLength="2.5"/>
+        <StructuralType id="L4_CHC" spineLength="2.5"/>
+        <StructuralType id="L5_TPC:A" spineLength="2.5"/>
+        <StructuralType id="L5_TPC:B" spineLength="2.5"/>
+        <StructuralType id="L5_TPC:C" spineLength="2.5"/>
+        <StructuralType id="L5_UPC" spineLength="2.5"/>
+        <StructuralType id="L5_MC" spineLength="2.5"/>
+        <StructuralType id="L5_BTC" spineLength="2.5"/>
+        <StructuralType id="L5_DBC" spineLength="0.5"/>
+        <StructuralType id="L5_BP" spineLength="0.5"/>
+        <StructuralType id="L5_NGC" spineLength="0.5"/>
+        <StructuralType id="L5_LBC" spineLength="2.5"/>
+        <StructuralType id="L5_NBC" spineLength="2.5"/>
+        <StructuralType id="L5_SBC" spineLength="2.5"/>
+        <StructuralType id="L5_CHC" spineLength="2.5"/>
+        <StructuralType id="L6_TPC:A" spineLength="2.5"/>
+        <StructuralType id="L6_TPC:C" spineLength="2.5"/>
+        <StructuralType id="L6_UPC" spineLength="2.5"/>
+        <StructuralType id="L6_IPC" spineLength="2.5"/>
+        <StructuralType id="L6_BPC" spineLength="2.5"/>
+        <StructuralType id="L6_HPC" spineLength="2.5"/>
+        <StructuralType id="L6_MC" spineLength="2.5"/>
+        <StructuralType id="L6_BTC" spineLength="2.5"/>
+        <StructuralType id="L6_DBC" spineLength="0.5"/>
+        <StructuralType id="L6_BP" spineLength="0.5"/>
+        <StructuralType id="L6_NGC" spineLength="0.5"/>
+        <StructuralType id="L6_LBC" spineLength="2.5"/>
+        <StructuralType id="L6_NBC" spineLength="2.5"/>
+        <StructuralType id="L6_SBC" spineLength="2.5"/>
+        <StructuralType id="L6_CHC" spineLength="2.5"/>
+    </NeuronTypes>
+
+    <SynapsesProperties neuralTransmitterReleaseDelay="0.1" axonalConductionVelocity="300.0">
+        <!-- TC pathways -->
+        <synapse fromSClass="EXC" toSClass="EXC" type="E2_EXC_TC" />
+        <synapse fromSClass="EXC" toSClass="INH" type="E2_INH_TC" />
+        <synapse fromSClass="EXC" toMType="L*_LBC" type="E2_FS_TC" />
+        <synapse fromSClass="EXC" toMType="L*_NBC" type="E2_FS_TC" />
+        <synapse fromSClass="EXC" toMType="L*_SBC" type="E2_FS_TC" />
+        <synapse fromSClass="EXC" toMType="L*_CHC" type="E2_FS_TC" />
+        <synapse fromSClass="EXC" toMType="L*_BP" toEType="cACint" type="E1_DT_TC" />
+        <synapse fromSClass="EXC" toMType="L*_DBC" toEType="cACint" type="E1_DT_TC" />
+        <synapse fromSClass="EXC" toMType="L*_BTC" toEType="cACint" type="E1_DT_TC" />
+        <synapse fromSClass="EXC" toMType="L*_MC" type="E1_DT_TC" />
+    </SynapsesProperties>
+
+    <SynapsesClassification>
+        <!-- authors: Srikanth Ramaswamy and Andras Ecker, last update: 03.2021 -->
+
+        <!--  EXCITATORY PATHWAYS  -->
+        <!-- USE from Gil et al. 1997 (1.5 times intercortical ones), g_syn to match Beierlein et al. 2003 the rest is the same as intracortical E2 -->
+        <class id="E2_EXC_TC" gsyn="1.1" gsynSD="0.4" nrrp="1.5" dtc="1.74" dtcSD="0.18" u="0.75" uSD="0.1" d="671" dSD="17" f="17" fSD="5" gsynSRSF="0.7" uHillCoefficient="2.79"/>
+        <!-- same as intercortical E2_INH -->
+        <class id="E2_INH_TC" gsyn="0.44" gsynSD="0.27" nrrp="1.5" dtc="1.74" dtcSD="0.18" u="0.5" uSD="0.02" d="671" dSD="17" f="17" fSD="5" gsynSRSF="0.8" uHillCoefficient="1.94"/>
+        <!-- g_syn to match Beierlein et al. 2003 rest is the same as intercortical E2_NBC -->
+        <class id="E2_FS_TC" gsyn="1.35" gsynSD="0.4" nrrp="4.5" dtc="1.74" dtcSD="0.18" u="0.72" uSD="0.12" d="227" dSD="70" f="13" fSD="24" gsynSRSF="0.8" uHillCoefficient="1.09"/>
+        <!-- same as intercortical E1_DT -->
+        <class id="E1_DT_TC" gsyn="0.17" gsynSD="0.1" nrrp="1.5" dtc="1.74" dtcSD="0.18" u="0.09" uSD="0.12" d="138" dSD="211" f="670" fSD="830" gsynSRSF="0.8" uHillCoefficient="2.79"/>
+    </SynapsesClassification>
+</blueColumn>
