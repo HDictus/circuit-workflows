@@ -24,6 +24,7 @@ setup(
         'voxcell',
         'circuit-build',
         'bluepysnap',
+        'projectionizer>=3.0.0.dev0',
     ],
     extras_require={"docs": ["sphinx", "sphinx-bluebrain-theme"]},
     project_urls={

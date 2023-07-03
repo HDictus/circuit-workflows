@@ -1,9 +1,12 @@
 import luigi
 import numpy as np
+import yaml
+import json
 import bluepysnap as bp
+from pathlib import Path
 from circuits import post_process
 import pkg_resources
-import projectionizer
+from projectionizer import fiber_simulation, analysis
 
 
 def get_core_shell_neurons(circuit):
@@ -21,17 +24,19 @@ def get_core_shell_neurons(circuit):
 class ProjectionFibers(luigi.Task):
 
     region_pathways = luigi.DictParameter(default={"LGd": "VISp"})
+    circuit_dir = luigi.Parameter()
 
     def requires(self):
         return self.clone(post_process.SpatialIndex)
 
+    # TODO: perhaps this should be a subprocess.run which calls srun and a separate luigi scheduler?
     def run(self):
         circuit_config = Path(self.circuit_dir) / "CircuitConfig"
         for source, target in self.region_pathways.items():
             if (source, target) == ("LGd", "VISp"):
                 num_core, num_shell = get_core_shell_neurons(
                     bp.Circuit(Path(self.circuit_dir) / "sonata" / "circuit_config.json"))
-                yield projectionizer.fiber_simulation.GenerateLGNFibers(
+                yield fiber_simulation.GenerateLGNFibers(
                     circuit_config=circuit_config,
                     n_fibers_shell=num_shell,
                     n_fibers_core=num_core,
@@ -50,10 +55,12 @@ class ProjectionFibers(luigi.Task):
         return all(task.complete() for task in self.run())
 
     def output(self):
-        return all(task.output() for task in self.run())
+        return [task.output() for task in self.run()]
+
 
 class ProjectionConnectome(luigi.Task):
 
+    circuit_dir = luigi.Parameter()
     region_pathways = luigi.DictParameter(default={"LGd": "VISp"})
     
     def requires(self):
@@ -63,33 +70,34 @@ class ProjectionConnectome(luigi.Task):
             )
 
     def input(self):
-        return [required..output() for required in self.requires()]
+        return [required.output() for required in self.requires()]
 
     def run(self):
-        for i, source, target in enumerate(self.region_pathways.items()):
+        for i, (source, target) in enumerate(self.region_pathways.items()):
             if (source, target) == ("LGd", "VISp"):
+                # TODO: this may not generalize well
                 model_files, cortex_rfs, fibers_csv = self.input()[1][i]
-                spatial_index = self.input[1]
-                yield projectionizer.analysis.DoAll(
-                    CandidatesByCell_cortex_rfs_path=cortex_rfs,
-                    CandidatesByCell_lgd_model_path=str(Path(model_files[0]).parent),
-                    ChooseConnectionsToKeep_cutoff_var=36,
-                    circuit_config: Path(self.circuit_dir / "CircuitConfig"),
+                spatial_index = self.input()[0]
+                yield analysis.DoAll(
+                    circuit_config=Path(self.circuit_dir) / "CircuitConfig",
                     fiber_locations_path=fibers_csv,
                     layers=['1', '2', '3', '4', '5', '6'],
                     n_total_chunks=800,
                     oversampling=1.3,
-                    region=["VISp"],
-                    physiology_path=
-                    SynapseDensity=yaml.load(open(
+                    regions=["VISp"],
+                    SynapseDensity_density_params=json.load(open(
                         pkg_resources.resource_filename(
-                            "circuits.projections_recipes", "lgd-to-visp-density.yaml"),
+                            "circuits", "projections_recipes/lgd-to-visp-density.json"),
                         'r')),
-                    FiberAssignment_candidate_method: "lgd-to-visp",
-                    FiberAssignment_sigma: 120,
+                    FiberAssignment_candidate_method="lgd-to-visp",
+                    FiberAssignment_sigma=120,
+                    CandidatesByCell_cortex_rfs_path=cortex_rfs,
+                    CandidatesByCell_lgd_model_path=str(Path(model_files[0].path).parent),
+                    ChooseConnectionsToKeep_cutoff_var=36,
+
                     physiology_path=(
                         pkg_resources.resource_filename(
-                            "circuits.projection_recipes", "lgd-visp-synaptic-physiology.xml")),
+                            "circuits", "projection_recipes/lgd-visp-synaptic-physiology.xml")),
                     sgid_offset=0,
                     segment_index_path=spatial_index)
                         

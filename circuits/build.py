@@ -180,3 +180,6 @@ class BuildRegion(luigi.Task):
     def requires(self):
         return self.clone(
             BuildFunctional, bioname_path=Path(self.circuit_dir) / 'bioname')
+
+    def complete(self):
+        return self.requires().complete()
