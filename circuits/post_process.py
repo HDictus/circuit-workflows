@@ -53,6 +53,7 @@ class FixSonataCircuitConfig(luigi.Task):
             backup_path.stat().st_mtime
             )
 
+
 # TODO: the 'standardizing' of the bioname location should be done in one place
 # not multiple. Not sure yet how best to do that.
 class SpatialIndex(luigi.Task):

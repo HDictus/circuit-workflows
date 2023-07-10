@@ -9,6 +9,13 @@ from circuits import post_process
 import pkg_resources
 from projectionizer import fiber_simulation, step_3_write
 
+PROJECTIONIZER_SCRIPT = Path(__file__).parent / "bash_scripts" / "projectionizer.sbatch"
+
+# TODO: the way I have done this is all wrong.
+# I've taken a way I decided to do things in the moment and simply transplanted it.
+# I should have designed a generalizable way of doing things upfront.
+# I don't feel like I have the time or patience for it now.
+# good to do after the summer?
 
 def get_core_shell_neurons(circuit):
     """Get the number of neurons in the core and shell of LGd.
@@ -46,7 +53,8 @@ def srun_task(task, kwargs, module_str, slurm_cmd):
 
 class ProjectionFibers(luigi.Task):
 
-    region_pathways = luigi.DictParameter(default={"LGd": "VISp"})
+    source_region = luigi.Parameter()
+    target_region = luigi.Parameter()
     circuit_dir = luigi.Parameter()
 
     def requires(self):
@@ -56,9 +64,8 @@ class ProjectionFibers(luigi.Task):
     def run(self):
         # TODO parameterize account
         slurm_cmd = ['srun', '--account=proj148', '--mem=128G', '--time=1:00:00']
-        for source, target in self.region_pathways.items():
-            task, kwargs = self._select_task(source, target)
-            srun_task(task, kwargs, 'projectionizer.fiber_simulation', slurm_cmd)
+        task, kwargs = self._select_task(self.source_region, self.target_region)
+        srun_task(task, kwargs, 'projectionizer.fiber_simulation', slurm_cmd)
         if not self.complete():
             raise ValueError(
                 "The srun luigi task did not generate the needed outputs. See above for error")
@@ -86,89 +93,156 @@ class ProjectionFibers(luigi.Task):
         raise NotImplementedError()
 
     def output(self):
-        output = []
-        for source, target in self.region_pathways.items():
-            task, kw = self._select_task(source, target)
-            output.append(task(**kw).output())
-        return output
+        task, kw = self._select_task(self.source_region, self.target_region)
+        return task(**kw).output()
 
     def complete(self):
-        output = []
-        for source, target in self.region_pathways.items():
-            task, kw = self._select_task(source, target)
-            output.append(task(**kw).complete())
-        return all(output)
+        task, kw = self._select_task(self.source_region, self.target_region)
+        return task(**kw).complete()
+
+
+class WriteProjectionConfig(luigi.Task):
+
+    circuit_dir = luigi.Parameter()
+    source_region = luigi.Parameter()
+    target_region = luigi.Parameter()
+    # TODO: we should incorporate dichotomy in this workflow as well
+    oversampling = luigi.FloatParameter()
+
+    def requires(self):
+        return (
+            self.clone(ProjectionFibers),
+            self.clone(post_process.SpatialIndex)
+        )
+
+    def input(self):
+        return self.requires().output()
+
+    def run(self):
+        if not ((self.source_region, self.target_region) == ("LGd", "VISp")):
+            # TODO:
+            raise NotImplementedError("TODO")
+
+        circuit_dir = Path(self.circuit_dir)
+        config_path = Path(self.projections_dir) / 'config.yaml'
+        regions = [self.target_region]
+        spatial_index = Path(self.input()[1])
+        
+        candidates_by_cell = {
+            'cortex_rfs_path': str(lgn_model / "cortex-rfs.csv"),
+            'lgd_model_path': str(lgn_model)
+        }
+        lgn_model = Path(self.input()[0][0]).parent
+        fiber_locations = str(self.input()[0][2])
+
+        oversampling = self.oversampling
+        common = {
+            'circuit_config': str(circuit_dir / 'CircuitConfig'),
+            'layers': ['6', '5', '4', '3', '2', '1'],
+            'region': regions,
+            'n_total_chunks': 800,
+            'oversampling': self.oversampling,
+            'sgid_offset': 0,
+            'segment_index_path': str(spatial_index.resolve())
+        }
+        common['fiber_locations_path'] = fiber_locations
+        common['physiology_path'] = pkg_resources.resource_filename(
+            'circuits', 'projections_recipes/lgd-visp-synaptic-physiology.xml')
+        config = {
+            'CommonParams': common,
+            'ClosestFibersPerVoxel': {'closest_count': 35}, # use default values from SSCX
+            'ChooseConnectionsToKeep': {'cutoff_var': 1.0},
+            'FiberAssignment': {'sigma': 120, 'candidate_method': 'lgd-to-visp'},
+            'SynapseDensity': {
+                'density_params':
+                json.load(open(
+                    pkg_resources.resource_filename(
+                        "circuits", "projections_recipes/lgd-to-visp-density.json"),
+                    'r'))},
+            
+            'CandidatesByCell': candidates_by_cell
+        }
+        with open(config_path, 'w') as out:
+            yaml.dump(config, out)
 
 
 class ProjectionConnectome(luigi.Task):
 
     circuit_dir = luigi.Parameter()
-    region_pathways = luigi.DictParameter(default={"LGd": "VISp"})
+    source_region = luigi.Parameter()
+    target_region = luigi.Parameter()
     
     def requires(self):
         return (
             self.clone(post_process.SpatialIndex),
-            self.clone(ProjectionFibers)
+            self.clone(ProjectionFibers),
+            self.clone(WriteProjectionConfig)
             )
 
     def input(self):
         return [required.output() for required in self.requires()]
 
     def run(self):
-        slurm_cmd = [
-            "srun", "--account=proj148", '--nodes=1', '--partition=prod',
-            "--time=24:00:00", "--cpus-per-task=1", "--constraint=nvme",
-            "--mem=0", "--exclusive",
-        ]
-        for i, (source, target) in enumerate(self.region_pathways.items()):
-            task_class, kwargs = self._select_task(i, source, target)
-            srun_task(
-                task_class, kwargs, 'projectionizer.step_3_write',
-                slurm_cmd
-                )
-            
-            
-    def _select_task(self, pathway_num, source, target):
-        if (source, target) == ("LGd", "VISp"):
-            # TODO: this may not generalize well
-            model_files, cortex_rfs, fibers_csv = self.input()[1][pathway_num]
-            spatial_index = self.input()[0]
-            task_class = step_3_write.WriteAll
-            kwargs = dict(
-                circuit_config=Path(self.circuit_dir) / "CircuitConfig",
-                fiber_locations_path=fibers_csv,
-                layers=['1', '2', '3', '4', '5', '6'],
-                n_total_chunks=800,
-                oversampling=1.3,
-                regions=["VISp"],
-                SynapseDensity_density_params=json.load(open(
-                pkg_resources.resource_filename(
-                    "circuits", "projections_recipes/lgd-to-visp-density.json"),
-                    'r')),
-                FiberAssignment_candidate_method="lgd-to-visp",
-                FiberAssignment_sigma=120,
-                CandidatesByCell_cortex_rfs_path=cortex_rfs,
-                CandidatesByCell_lgd_model_path=str(Path(model_files[0].path).parent),
-                ChooseConnectionsToKeep_cutoff_var=36,
-                
-                physiology_path=(
-                    pkg_resources.resource_filename(
-                        "circuits", "projection_recipes/lgd-visp-synaptic-physiology.xml")),
-                sgid_offset=0,
-                segment_index_path=spatial_index)
-            return task_class, kwargs
-        raise NotImplementedError()
+        projection_path = self.input()[2]
+        subprocess.run(
+            "sbatch", "--account=proj148",
+            str(PROJECTIONIZER_SCRIPT.resolve()),
+            str((Path(projection_path) / 'config.yaml').resolve()),
+            str(projection_path)
+        )
+
                                                    
     def output(self):
-        return
-        # output = []
-        # for i, (source, target) in enumerate(self.region_pathways.items()):
-        #     task, kw = self._select_task(i, source, target)
-        #     output.append(task(**kw).output())
-        # return output
+        projection_path = Path(self.input()[2]).parent
+        nodes = Path(projection_path) / 'projections-nodes.h5'
+        edges = Path(projection_path) / 'projections-edges.h5'
+        return nodes, edges
 
-        # output = []
-        # for i, (source, target) in enumerate(self.region_pathways.items()):
-        #     task, kw = self._select_task(i, source, target)
-        #     output.append(task(**kw).complete())
-        # return all(output)
+    def complete(self):
+        return all(out.exists() for out in self.output())
+
+
+# when we use projections to connect different regions
+# this will not be necessary. How to handle this?
+class AddNodeProperties(luigi.Task):
+
+    circuit_dir = luigi.Parameter()
+    source_region = luigi.Parameter()
+    target_region = luigi.Parameter()
+    
+    def requires(self):
+        return self.clone(ProjectionConnectome)
+
+    def run(self):
+        from shutil import copy
+        from voxcell import CellCollection                           
+        properties = {'region': self.source_region}
+        nodes_path = projection_path / "projections-nodes.h5"
+        
+        coll = CellCollection.load_sonata(nodes_path)
+        backup_path, nodes_path = self.output()
+        print(dir(coll))
+        print(coll.population_name)
+        print("saving backup")
+        coll.save_sonata(self.output()[0])
+        print(coll.as_dataframe())
+        to_remove = ['etype', 'mtype', 'morphology']
+        print("removing invalid columns", to_remove)
+        coll = CellCollection.from_dataframe(
+            coll.as_dataframe().drop(columns=to_remove))
+        coll.population_name = "projections"
+        print(coll.as_dataframe())
+        print("adding", properties, "to", nodes_path)
+        coll.add_properties(properties, overwrite=True)
+        coll.save_sonata(nodes_path)
+
+    def output(self):
+        return Path(str(self.input()[0]) + '.bak'), Path(self.input()[0])
+
+    def complete(self):
+        backup, nodes = self.output()
+        # TODO: code duplication. fix?
+        return backup.exists() and (
+            nodes.stat().st_mtime >
+            backup_path.stat().st_mtime
+            )
