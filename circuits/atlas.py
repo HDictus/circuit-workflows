@@ -205,11 +205,15 @@ class HemisphereMasks(luigi.Task):
 
 
 # Please add your region's layers here, region: regex
-LAYERS = {"Isocortex": [f"@.*{layer}$" for layer in [1, 2, 3, 4, 5, "6a", "6b"]]}
+LAYERED_REGIONS = {"Isocortex": [f"@.*{layer}$" for layer in [1, 2, 3, 4, 5, "6a", "6b"]]}
+
 
 
 def is_layer(acro):
     """Determine whether a region acronym refers to a layer."""
+    barrels = [f'SSp-bfd-C{num}' for num in range(100)]  # TODO: get max number
+    if acro in barrels:
+        return False
     if acro[-1] in ("123456"):
         return True
     if acro[-2:] in ("6a", "6b"):
@@ -229,7 +233,7 @@ def layerless_regions(atlas_dir: Path):
     brain_regions = VoxelData.load_nrrd(atlas_dir / "brain_regions.nrrd")
     rmap = RegionMap.load_json(atlas_dir / "hierarchy.json")
     regions = brain_regions.raw.copy()
-    for region, regexs in LAYERS.items():
+    for region in LAYERED_REGIONS:
         regids = rmap.find(region, with_descendants=True, attr="acronym")
         for regex in regexs:
             print(regex)
@@ -249,8 +253,11 @@ def layerless_regions(atlas_dir: Path):
 
 
 class BrainRegionsNoLayers(luigi.Task):
-    """Create a .nrrd file containing brain region ids of regions which are not layers.
+    """Create a version of brain_regions.nrrd which has no layers.
 
+    Where there normally would be the id of a layer (e.g. SSp-ll2) there will instead be the id
+    of its parent (SSp-ll).
+    
     This file is required for circuit building, otherwise every cell will have the layer number
     in its region name, making region querying much more complicated.
     """
