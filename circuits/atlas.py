@@ -204,12 +204,10 @@ class HemisphereMasks(luigi.Task):
         brain_regions.with_data(np.uint8(right)).save_nrrd(str(right_file))
 
 
-# Please add your region's layers here, region: regex
-LAYERED_REGIONS = {"Isocortex": [f"@.*{layer}$" for layer in [1, 2, 3, 4, 5, "6a", "6b"]]}
 
 
 
-def is_layer(acro):
+def is_isocortical_layer(acro):
     """Determine whether a region acronym refers to a layer."""
     barrels = [f'SSp-bfd-C{num}' for num in range(100)]  # TODO: get max number
     if acro in barrels:
@@ -220,9 +218,19 @@ def is_layer(acro):
         return True
     return False
 
+# Please add your region's layers here, region: regex
+LAYERED_REGIONS = {"Isocortex": is_isocortical_layer}
+
 
 def _nonlayer_parent(rmap, id_):
-    return rmap.get(id_, "id", with_ascendants=True)[1]
+    parent = rmap.get(id_, "parent_structure_id")
+    loop = 0
+    while is_isocortical_layer(rmap.get(parent, 'acronym')):
+        parent = rmap.get(parent, "parent_structure_id")
+        loop += 1
+        if loop > 100:
+            raise ValueError("Failed to find parent region which is not a layer")
+    return parent
 
 
 def layerless_regions(atlas_dir: Path):
@@ -233,22 +241,17 @@ def layerless_regions(atlas_dir: Path):
     brain_regions = VoxelData.load_nrrd(atlas_dir / "brain_regions.nrrd")
     rmap = RegionMap.load_json(atlas_dir / "hierarchy.json")
     regions = brain_regions.raw.copy()
-    for region in LAYERED_REGIONS:
+    for region, is_layer in LAYERED_REGIONS.items():
         regids = rmap.find(region, with_descendants=True, attr="acronym")
-        for regex in regexs:
-            print(regex)
-            layer_ids = regids.intersection(
-                rmap.find(regex, with_descendants=True, attr="acronym")
-            )
-            print(layer_ids)
-            for id_ in layer_ids:
+        for id_ in regids:
+            acronym = rmap.get(id_, "acronym")
+            if is_layer(acronym):
                 parent = _nonlayer_parent(rmap, id_)
                 regions[regions == id_] = parent
 
         ids = np.unique(regions[atlas.get_region_mask(region).raw])
-        regs = [rmap.get(id_, "acronym") for id_ in ids if id_ != 0]
-        print(*(reg for reg in regs if is_layer(reg)))
-        assert not any(is_layer(reg) for reg in regs)
+        acronyms = [rmap.get(id_, "acronym") for id_ in ids if id_ != 0]
+        assert not any(is_layer(acronym) for acronym in  acronyms)
     return regions
 
 
