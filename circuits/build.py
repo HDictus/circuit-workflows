@@ -9,26 +9,31 @@ import yaml
 
 from circuits import atlas, calibrate
 
+def node_pop_name(region):
+    return f"{region}_neurons"
+
+def edge_pop_name(region):
+    node_pop = node_pop_name(region)
+    return f"{node_pop}__{node_pop}__chemical_synapse"
 
 # TODO: this is worth writing automated tests for
-def write_manifest(bioname_path, atlas_path):
+def write_manifest(bioname_path, atlas_path, region, hemisphere='both'):
     """Create a MANIFEST.yaml file in the given bioname for the given atlas."""
     emodels = str(bioname_path / 'emodels')
     man = {
         "common":{
             "atlas": str(atlas_path),
             # TODO: parameterize
-           "region": 'VISp',
+           "region": region,
             #"TODO": parameterize
-           "mask": 'left-hemisphere',
            "synthesis": True,
            "morph_release": (
                 '/gpfs/bbp.cscs.ch/project/proj82/'
                 'scratch/home/arnaudon/axon_morph_release'),
            "emodel_release": emodels,
             #"TODO": should become a parameter
-           "node_population_name": 'V1_neurons',
-           "edge_population_name": 'V1_neurons__V1_neurons__chemical_synapse',
+           "node_population_name": node_pop_name(region),
+           "edge_population_name": edge_pop_name(region),
            "synthesize_emodel_release": emodels
         },
        "place_cells": {
@@ -58,6 +63,8 @@ def write_manifest(bioname_path, atlas_path):
        "targetgen": {
            "targets": 'targets.yaml'}
     }
+    if hemisphere != 'both':
+        man['common']['mask'] =  f'{hemisphere}-hemisphere'
     with open(bioname_path / 'MANIFEST.yaml', 'w', encoding='utf8') as manifestfile:
         yaml.dump(man, manifestfile)
 
