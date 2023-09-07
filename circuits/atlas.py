@@ -249,7 +249,7 @@ def layerless_regions(atlas_dir: Path):
 
         ids = np.unique(regions[atlas.get_region_mask(region).raw])
         acronyms = [rmap.get(id_, "acronym") for id_ in ids if id_ != 0]
-        assert not any(is_layer(acronym) for acronym in  acronyms)
+        assert not any(is_layer(acronym) for acronym in acronyms)
     return regions
 
 
