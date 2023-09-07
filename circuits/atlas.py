@@ -215,6 +215,7 @@ def is_isocortical_layer(acro):
         return True
     return False
 
+
 # Please add your region's layers here, region: regex
 LAYERED_REGIONS = {"Isocortex": is_isocortical_layer}
 
