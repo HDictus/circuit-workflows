@@ -204,12 +204,9 @@ class HemisphereMasks(luigi.Task):
         brain_regions.with_data(np.uint8(right)).save_nrrd(str(right_file))
 
 
-
-
-
 def is_isocortical_layer(acro):
     """Determine whether a region acronym refers to a layer."""
-    barrels = [f'SSp-bfd-C{num}' for num in range(100)]  # TODO: get max number
+    barrels = [f'SSp-bfd-C{num}' for num in range(100)]
     if acro in barrels:
         return False
     if acro[-1] in ("123456"):
@@ -260,7 +257,7 @@ class BrainRegionsNoLayers(luigi.Task):
 
     Where there normally would be the id of a layer (e.g. SSp-ll2) there will instead be the id
     of its parent (SSp-ll).
-    
+
     This file is required for circuit building, otherwise every cell will have the layer number
     in its region name, making region querying much more complicated.
     """
