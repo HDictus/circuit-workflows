@@ -1,7 +1,5 @@
-from pathlib import Path
 import yaml
 from circuits.build import write_manifest
-
 
 
 def test_write_manifest_for_region(tmp_path):
@@ -15,7 +13,8 @@ def test_write_manifest_for_region(tmp_path):
     assert out['common']['mask'] == 'right-hemisphere'
     
     assert out['common']['node_population_name'] == 'SSp-ll_neurons'
-    assert out['common']['edge_population_name'] == 'SSp-ll_neurons__SSp-ll_neurons__chemical_synapse'
+    assert out['common']['edge_population_name'] ==\
+        'SSp-ll_neurons__SSp-ll_neurons__chemical_synapse'
     
     write_manifest(bioname_path, atlas_path, "VISp")
     out = yaml.load((bioname_path / "MANIFEST.yaml").read_text(),
@@ -23,4 +22,5 @@ def test_write_manifest_for_region(tmp_path):
     assert out['common']['region'] == "VISp"
     assert 'mask' not in out['common']
     assert out['common']['node_population_name'] == 'VISp_neurons'
-    assert out['common']['edge_population_name'] == 'VISp_neurons__VISp_neurons__chemical_synapse'
+    assert out['common']['edge_population_name'] ==\
+        'VISp_neurons__VISp_neurons__chemical_synapse'

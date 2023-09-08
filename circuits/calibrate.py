@@ -1,12 +1,10 @@
 """Perform circuit calibration steps."""
 import subprocess
 from pathlib import Path
+from copy import deepcopy
 
 import luigi
-from luigi.util import requires
 
-from pathlib import Path
-from copy import deepcopy
 import yaml
 from circuits import build
 
@@ -70,15 +68,15 @@ S2F_BASE = [
 
 
 def _recurse_replace(dictionary, replace, with_):
-    for k, v in dictionary.items():
-        if isinstance(v, str):
-            dictionary[k] = v.replace(replace, with_)
-        if isinstance(v, dict):
-            _recurse_replace(v, replace, with_)
+    for key, value in dictionary.items():
+        if isinstance(value, str):
+            dictionary[key] = value.replace(replace, with_)
+        if isinstance(value, dict):
+            _recurse_replace(value, replace, with_)
 
 
 def create_s2f_calibration_dicts(bioname_path, region, hemisphere):
-    """Create the list of dict that goes in s2f.yaml for given region, hemisphere"""   
+    """Create the list of dict that goes in s2f.yaml for given region, hemisphere"""
     base = deepcopy(S2F_BASE)
     for item in base:
         _recurse_replace(item, "TARGET", f"{region}@{hemisphere}-central_column-300.0um")
@@ -91,17 +89,17 @@ class WriteS2FCalibrationYaml(luigi.Task):
     bioname_path = luigi.Parameter()
     region = luigi.Parameter()
     hemisphere = luigi.Parameter()
-    
+
     def requires(self):
         return self.clone(build.CopyRecipe)
-    
+
     def run(self):
         value = create_s2f_calibration_dicts(self.bioname_path, self.region, self.hemisphere)
         self.output().write_text(yaml.dump(value))
-    
+
     def output(self):
         return Path(self.bioname_path) / "s2f.yaml"
-    
+
     def complete(self):
         return self.output().exists()
 
@@ -120,7 +118,7 @@ class S2fRecipe(luigi.Task):
     account = luigi.Parameter(default="proj82")
     region = luigi.Parameter()
     hemisphere = luigi.Parameter()
-    
+
     def requires(self):
         return self.clone(build.BuildStructural), self.clone(WriteS2FCalibrationYaml)
 

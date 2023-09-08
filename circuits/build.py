@@ -12,14 +12,16 @@ from circuits import atlas, calibrate
 
 
 def node_pop_name(region):
+    """Name of a node population corresponding to region."""
     return f"{region}_neurons"
 
 
 def edge_pop_name(region):
+    """Name of an edge population corresponding to region."""
     node_pop = node_pop_name(region)
     return f"{node_pop}__{node_pop}__chemical_synapse"
 
-# TODO: this is worth writing automated tests for
+
 def write_manifest(bioname_path, atlas_path, region, hemisphere='both'):
     """Create a MANIFEST.yaml file in the given bioname for the given atlas."""
     emodels = str(bioname_path / 'emodels')
@@ -70,7 +72,7 @@ def write_manifest(bioname_path, atlas_path, region, hemisphere='both'):
         yaml.dump(man, manifestfile)
 
 class CopyRecipe(luigi.Task):
-    
+    """Copy recipe files from the repository to bioname_path."""
     bioname_path = luigi.Parameter()
 
     def run(self):
@@ -80,16 +82,16 @@ class CopyRecipe(luigi.Task):
         print("copying .git to bioname to fool circuit-build...")
         shutil.copytree(Path(__file__).parent.parent / '.git',
                         bioname_path / '.git')
-    
+
     def complete(self):
         return (Path(self.bioname_path) / '.git').exists()
 
 class CopyComposition(luigi.Task):
-    """Copy circuit recipe from this repository to the target bioname."""
+    """Copy cell composition from the atlas to be bioname."""
 
     bioname_path = luigi.Parameter()
     atlas_path = luigi.Parameter()
-    
+
     def requires(self):
         return self.clone(atlas.CompleteAtlas), self.clone(CopyRecipe)
 
@@ -148,13 +150,13 @@ class BuildStructural(luigi.Task):
         return Path(self.circuit_dir) / 'CircuitConfig_struct'
 
     def complete(self):
-        # TODO: node population name getting in the way again. parameterize
         struct_connectome = (
             Path(self.circuit_dir) / 'sonata' / 'networks' / 'edges' / 'structural'
-            / 'V1_neurons__V1_neurons__chemical_synapse' / 'edges.h5'
+            / edge_pop_name(self.region) / 'edges.h5'
         )
         nodes_file = (
-            Path(self.circuit_dir) / 'sonata' / 'networks' / 'nodes' / 'V1_neurons' / 'nodes.h5'
+            Path(self.circuit_dir) / 'sonata' / 'networks' /
+            'nodes' / node_pop_name(self.region) / 'nodes.h5'
         )
         return struct_connectome.exists() and nodes_file.exists() and self.output().exists()
 
