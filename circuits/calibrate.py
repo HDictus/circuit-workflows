@@ -3,6 +3,7 @@ import subprocess
 from pathlib import Path
 
 import luigi
+from luigi.util import requires
 
 from pathlib import Path
 from copy import deepcopy
@@ -85,11 +86,14 @@ def create_s2f_calibration_dicts(bioname_path, region, hemisphere):
     return base
 
 
-class WriteS2FCalibrationYaml:
+class WriteS2FCalibrationYaml(luigi.Task):
     """Write the yaml file for s2f calibration."""
     bioname_path = luigi.Parameter()
     region = luigi.Parameter()
     hemisphere = luigi.Parameter()
+    
+    def requires(self):
+        return self.clone(build.CopyRecipe)
     
     def run(self):
         value = create_s2f_calibration_dicts(self.bioname_path, self.region, self.hemisphere)
@@ -114,7 +118,9 @@ class S2fRecipe(luigi.Task):
     # TODO: this needs to be specified in a central location
     #    also should be written to cluster.yaml
     account = luigi.Parameter(default="proj82")
-
+    region = luigi.Parameter()
+    hemisphere = luigi.Parameter()
+    
     def requires(self):
         return self.clone(build.BuildStructural), self.clone(WriteS2FCalibrationYaml)
 
