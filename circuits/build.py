@@ -57,7 +57,7 @@ def write_manifest(bioname_path, atlas_path, region, hemisphere='both'):
            "out_debug_data": 'synthesis_debug.pkl',
            "log_level": 'info',
            "max_files_per_dir": 10000},
-       "targetgen": {
+       "node_sets": {
            "targets": 'targets.yaml'}
     }
 
@@ -98,12 +98,14 @@ class WriteManifest(luigi.Task):
 
     bioname_path = luigi.Parameter()
     atlas_path = luigi.Parameter()
+    region = luigi.Parameter()
+    hemisphere = luigi.Parameter()
 
     def requires(self):
         return self.clone(CopyRecipe)
 
     def run(self):
-        write_manifest(self.bioname_path, self.atlas_path)
+        write_manifest(self.bioname_path, self.atlas_path, self.region, self.hemisphere)
 
     def complete(self):
         return (Path(self.bioname_path) / 'MANIFEST.yaml').exists()
