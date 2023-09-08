@@ -204,12 +204,9 @@ class HemisphereMasks(luigi.Task):
         brain_regions.with_data(np.uint8(right)).save_nrrd(str(right_file))
 
 
-
-
-
 def is_isocortical_layer(acro):
     """Determine whether a region acronym refers to a layer."""
-    barrels = [f'SSp-bfd-C{num}' for num in range(100)]  # TODO: get max number
+    barrels = [f'SSp-bfd-C{num}' for num in range(100)]
     if acro in barrels:
         return False
     if acro[-1] in ("123456"):
@@ -217,6 +214,7 @@ def is_isocortical_layer(acro):
     if acro[-2:] in ("6a", "6b"):
         return True
     return False
+
 
 # Please add your region's layers here, region: regex
 LAYERED_REGIONS = {"Isocortex": is_isocortical_layer}
@@ -251,7 +249,7 @@ def layerless_regions(atlas_dir: Path):
 
         ids = np.unique(regions[atlas.get_region_mask(region).raw])
         acronyms = [rmap.get(id_, "acronym") for id_ in ids if id_ != 0]
-        assert not any(is_layer(acronym) for acronym in  acronyms)
+        assert not any(is_layer(acronym) for acronym in acronyms)
     return regions
 
 
@@ -260,7 +258,7 @@ class BrainRegionsNoLayers(luigi.Task):
 
     Where there normally would be the id of a layer (e.g. SSp-ll2) there will instead be the id
     of its parent (SSp-ll).
-    
+
     This file is required for circuit building, otherwise every cell will have the layer number
     in its region name, making region querying much more complicated.
     """

@@ -23,15 +23,12 @@ def write_manifest(bioname_path, atlas_path, region, hemisphere='both'):
     man = {
         "common":{
             "atlas": str(atlas_path),
-            # TODO: parameterize
            "region": region,
-            #"TODO": parameterize
            "synthesis": True,
            "morph_release": (
                 '/gpfs/bbp.cscs.ch/project/proj82/'
                 'scratch/home/arnaudon/axon_morph_release'),
            "emodel_release": emodels,
-            #"TODO": should become a parameter
            "node_population_name": node_pop_name(region),
            "edge_population_name": edge_pop_name(region),
            "synthesize_emodel_release": emodels
@@ -63,6 +60,7 @@ def write_manifest(bioname_path, atlas_path, region, hemisphere='both'):
        "targetgen": {
            "targets": 'targets.yaml'}
     }
+
     if hemisphere != 'both':
         man['common']['mask'] =  f'{hemisphere}-hemisphere'
     with open(bioname_path / 'MANIFEST.yaml', 'w', encoding='utf8') as manifestfile:
