@@ -1,24 +1,21 @@
-import yaml
-from circuits.build import write_manifest
+from pathlib import Path
+from circuits.config_writing import create_manifest
 
 
-def test_write_manifest_for_region(tmp_path):
-    bioname_path = tmp_path / "bioname"
-    bioname_path.mkdir()
-    atlas_path = tmp_path / ".atlas"
-    write_manifest(bioname_path, atlas_path, "SSp-ll", hemisphere="right")
-    out = yaml.load((bioname_path / "MANIFEST.yaml").read_text(),
-                    Loader=yaml.SafeLoader)
+def test_create_manifest_for_region():
+    bioname_path = Path("bioname")
+    atlas_path = Path(".atlas")
+    out = create_manifest(bioname_path, atlas_path, "SSp-ll", hemisphere="right")
+
     assert out['common']['region'] == "SSp-ll"
     assert out['common']['mask'] == 'right-hemisphere'
-    
+
     assert out['common']['node_population_name'] == 'SSp-ll_neurons'
     assert out['common']['edge_population_name'] ==\
         'SSp-ll_neurons__SSp-ll_neurons__chemical_synapse'
-    
-    write_manifest(bioname_path, atlas_path, "VISp")
-    out = yaml.load((bioname_path / "MANIFEST.yaml").read_text(),
-                    Loader=yaml.SafeLoader)
+
+    out = create_manifest(bioname_path, atlas_path, "VISp")
+
     assert out['common']['region'] == "VISp"
     assert 'mask' not in out['common']
     assert out['common']['node_population_name'] == 'VISp_neurons'

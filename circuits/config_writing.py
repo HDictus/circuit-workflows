@@ -1,0 +1,211 @@
+"""Methods for creating configurations for circuit building and calibration."""
+from pathlib import Path
+
+
+def node_pop_name(region):
+    """Name of a node population corresponding to region."""
+    return f"{region}_neurons"
+
+
+def edge_pop_name(region):
+    """Name of an edge population corresponding to region."""
+    node_pop = node_pop_name(region)
+    return f"{node_pop}__{node_pop}__chemical_synapse"
+
+
+def create_manifest(bioname_path, atlas_path, region, hemisphere='both'):
+    """Create a MANIFEST.yaml file in the given bioname for the given atlas."""
+    emodels = str(bioname_path / 'emodels')
+    man = {
+        "common":{
+            "atlas": str(atlas_path),
+           "region": region,
+           "synthesis": True,
+           "morph_release": (
+                '/gpfs/bbp.cscs.ch/project/proj82/'
+                'scratch/home/arnaudon/axon_morph_release'),
+           "emodel_release": emodels,
+           "node_population_name": node_pop_name(region),
+           "edge_population_name": edge_pop_name(region),
+           "synthesize_emodel_release": emodels
+        },
+       "place_cells": {
+           "soma_placement": 'basic',
+           "density_factor": 1.0,
+           "atlas_property": {
+               "region": '~brain_regions_no_layers',
+               "hemisphere": 'FAST-HEMISPHERE'},
+            #"TODO": layer will depend on region
+           "sort_by": ['region', 'hemisphere', 'layer', 'mtype', 'etype'],
+           "seed": 0},
+       "choose_morphologies": {
+           "scales": [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3],
+           "alpha": 1.0,
+           "seed": 0},
+       "assign_morphologies": {
+           "max_drop_ratio": 0.1,
+           "seed": 0},
+       "synthesize_morphologies": {
+           "max_drop_ratio": 0.1,
+           "seed": 42,
+           "scaling_jitter_std": 0.2,
+           "rotational_jitter_std": 10.0,
+           "out_debug_data": 'synthesis_debug.pkl',
+           "log_level": 'info',
+           "max_files_per_dir": 10000},
+       "node_sets": {
+           "targets": 'targets.yaml'}
+    }
+
+    if hemisphere != 'both':
+        man['common']['mask'] =  f'{hemisphere}-hemisphere'
+    return man
+
+
+def create_cluster_config(account):
+    """Create a configuration specifying the resources to use for circuit building."""
+    return {
+        "__default__": {
+            "salloc": f"-A {account} -p prod_small --time=1:00:00 --mem=0"
+        },
+        "synthesize_morphologies": {
+            "salloc": f"-A {account} -p prod -C clx --tasks-per-node 32 --mem 0 --time 8:00:00",
+            "env_vars": {
+                "DASK_DISTRIBUTED__LOGGING__DISTRIBUTED": "info",
+                "DASK_DISTRIBUTED__WORKER__USE_FILE_LOCKING": "False",
+                "DASK_DISTRIBUTED__WORKER__MEMORY__TARGET": "False",
+                "DASK_DISTRIBUTED__WORKER__MEMORY__SPILL": "False",
+                "DASK_DISTRIBUTED__WORKER__MEMORY__PAUSE": "0.80",
+                "DASK_DISTRIBUTED__WORKER__MEMORY__TERMINATE": "0.95",
+                "DASK_DISTRIBUTED__WORKER__MULTIPROCESSING_METHOD": "spawn",
+                "DASK_DISTRIBUTED__WORKER__DAEMON": "True",
+                "DASK_DISTRIBUTED__ADMIN__TICK__LIMIT": "3h",
+                "DASK_DISTRIBUTED__WORKER__PROFILE__INTERVAL": "10000ms",
+                "DASK_DISTRIBUTED__WORKER__PROFILE__CYCLE": "1000000ms",
+                "DASK_DISTRIBUTED__COMM__TIMEOUTS__TCP": "200000ms",
+                "DASK_DISTRIBUTED__COMM__TIMEOUTS__CONNECT": "200000ms"
+            }
+        },
+        "compute_ais_scales": {
+            "salloc": f"-A {account} -p prod -C nvme -n1000 --mem 0 --time 24:00:00",
+            "env_vars": {
+                "DASK_DISTRIBUTED__LOGGING__DISTRIBUTED": "info",
+                "DASK_DISTRIBUTED__WORKER__USE_FILE_LOCKING": "False",
+                "DASK_DISTRIBUTED__WORKER__MEMORY__TARGET": "False",
+                "DASK_DISTRIBUTED__WORKER__MEMORY__SPILL": "False",
+                "DASK_DISTRIBUTED__WORKER__MEMORY__PAUSE": "0.80",
+                "DASK_DISTRIBUTED__WORKER__MEMORY__TERMINATE": "0.95",
+                "DASK_DISTRIBUTED__WORKER__MULTIPROCESSING_METHOD": "spawn",
+                "DASK_DISTRIBUTED__WORKER__DAEMON": "True",
+                "DASK_DISTRIBUTED__ADMIN__TICK__LIMIT": "3h",
+                "DASK_DISTRIBUTED__WORKER__PROFILE__INTERVAL": "10000ms",
+                "DASK_DISTRIBUTED__WORKER__PROFILE__CYCLE": "1000000ms",
+                "DASK_DISTRIBUTED__COMM__TIMEOUTS__TCP": "200000ms",
+                "DASK_DISTRIBUTED__COMM__TIMEOUTS__CONNECT": "200000ms"
+            }
+        },
+        "compute_currents": {
+            "salloc": f"-A {account} -p prod -C clx -n1000 --mem 0 --time 24:00:00",
+            "env_vars": {
+                "DASK_DISTRIBUTED__LOGGING__DISTRIBUTED": "info",
+                "DASK_DISTRIBUTED__WORKER__USE_FILE_LOCKING": "False",
+                "DASK_DISTRIBUTED__WORKER__MEMORY__TARGET": "False",
+                "DASK_DISTRIBUTED__WORKER__MEMORY__SPILL": "False",
+                "DASK_DISTRIBUTED__WORKER__MEMORY__PAUSE": "0.80",
+                "DASK_DISTRIBUTED__WORKER__MEMORY__TERMINATE": "0.95",
+                "DASK_DISTRIBUTED__WORKER__MULTIPROCESSING_METHOD": "spawn",
+                "DASK_DISTRIBUTED__WORKER__DAEMON": "True",
+                "DASK_DISTRIBUTED__ADMIN__TICK__LIMIT": "3h",
+                "DASK_DISTRIBUTED__WORKER__PROFILE__INTERVAL": "10000ms",
+                "DASK_DISTRIBUTED__WORKER__PROFILE__CYCLE": "1000000ms",
+                "DASK_DISTRIBUTED__COMM__TIMEOUTS__TCP": "200000ms",
+                "DASK_DISTRIBUTED__COMM__TIMEOUTS__CONNECT": "200000ms"
+            }
+        },
+        "choose_morphologies": {
+            "salloc": f"-A {account} -p prod --nodes 10 --time=5:00:00 --mem=0"
+        },
+        "assign_emodels": {
+            "salloc": f"-A {account} -p prod_small --time 1:30:00 --mem 32G"
+        },
+        "touchdetector": {
+            "jobname": "td",
+            "salloc": (f"-A {account} -p prod --nodes 128 --cpus-per-task 2"
+                       " --time 18:00:00 --mem 0 --exclusive")
+        },
+        "touch2parquet": {
+            "salloc": f"-A {account} -p prod -C cpu -n64 --time 1:00:00 --mem 0"
+        },
+        "spykfunc_s2f": {
+            "salloc": f"-A {account} -p prod -C nvme -c 72 -N2 --exclusive --mem 0 --time 18:00:00"
+        },
+        "spykfunc_s2s": {
+            "salloc": f"-A {account} -p prod -C nvme -N2 --exclusive --mem 0 --time 2:00:00"
+        },
+        "spatial_index_segment": {
+            "jobname": "segment_index",
+            "salloc": f"-A {account} -p prod --constraint=cpu --time 12:00:00 --mem 0 --exclusive"
+        },
+        "parquet_to_sonata": {
+            "salloc": f"-A {account} -p prod -C cpu -n64 --time 1:00:00 --mem 0"
+        }
+    }
+
+
+def create_s2f_calibration_dicts(bioname_path, region, hemisphere):
+    """Create the list of dict that goes in s2f.yaml for given region, hemisphere"""
+    return [
+        {
+            "estimate_syns_con": {
+                "formula": "6 * ((n - 1) ** 0.5) - 1",
+                "formula_ee": "1.5 * n",
+                "max_value": 25.0,
+                "sample": {
+                    "post": f"{region}@{hemisphere}-central_column-300.0um",
+                    "pre": f"{region}@{hemisphere}-central_column-300.0um",
+                    "size": 1000
+                }
+            }
+        },
+        {
+            "experimental_syns_con": {
+                "bio_data": str(Path(bioname_path) / "s2f_data" /\
+                    "nsyn_per_connection_20160509_full.tsv"),
+            }
+        },
+        {
+            "estimate_bouton_reduction": {
+                "bio_data": str(Path(bioname_path) / "s2f_data" / "bouton_density_20161102.tsv"),
+                "sample": {
+                    "assume_syns_bouton": 1.0,
+                    "mask": f"{region}@{hemisphere}-central_column-300.0um",
+                    "size": 10000,
+                    "target": f"{region}@{hemisphere}-central_column-300.0um"
+                }
+            }
+        },
+        {
+            "estimate_individual_bouton_reduction": {
+                "bio_data": str(Path(bioname_path) / "s2f_data" / "bouton_density_20161102.tsv"),
+                "sample": {
+                    "assume_syns_bouton": 1.0,
+                    "mask": f"{region}@{hemisphere}-central_column-300.0um",
+                    "size": 1000,
+                    "target": f"{region}@{hemisphere}-central_column-300.0um"
+                }
+            }
+        },
+        {
+            "generalized_cv": {
+                "cv": 0.32
+            }
+        },
+        {
+            "override_mtype": {
+                "bouton_reduction_factor": 1.0,
+                "mtype_pattern": "CHC",
+                "pMu_A": 0.0,
+                "p_A": 1.0
+            }
+        }
+    ]
