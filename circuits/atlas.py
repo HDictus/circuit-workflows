@@ -133,7 +133,7 @@ class DownloadAtlas(luigi.Task):
 FILENAME_MAPPING = {
     "annotation_ccfv3_l23split_barrelsplit.nrrd": "brain_regions.nrrd",
     "mba_hierarchy.json": "hierarchy.json",
-    "cell_orientations_ccfv3.nrrd": "orientation.nrrd",
+    "cell_orientations.nrrd": "orientation.nrrd",
     # This should become unnecessary once the atlas pipeline properly merges direction vectors
     "direction_vectors_isocortex.nrrd": "direction-vectors.nrrd",
     "[PH]layer_1.nrrd": "[PH]1.nrrd",
