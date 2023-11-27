@@ -131,8 +131,8 @@ class DownloadAtlas(luigi.Task):
 # Be forewarned that nexus changes atlas filenames all the time.
 # So we will need to edit this often.
 FILENAME_MAPPING = {
-    "annotation_ccfv3_l23split.nrrd": "brain_regions.nrrd",
-    "mba_hierarchy_v3l23split.json": "hierarchy.json",
+    "annotation_ccfv3_l23split_barrelsplit.nrrd": "brain_regions.nrrd",
+    "mba_hierarchy.json": "hierarchy.json",
     "cell_orientations_ccfv3.nrrd": "orientation.nrrd",
     # This should become unnecessary once the atlas pipeline properly merges direction vectors
     "direction_vectors_isocortex_ccfv3.nrrd": "direction-vectors.nrrd",
