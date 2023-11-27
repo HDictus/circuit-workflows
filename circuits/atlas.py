@@ -135,7 +135,7 @@ FILENAME_MAPPING = {
     "mba_hierarchy.json": "hierarchy.json",
     "cell_orientations_ccfv3.nrrd": "orientation.nrrd",
     # This should become unnecessary once the atlas pipeline properly merges direction vectors
-    "direction_vectors_isocortex_ccfv3.nrrd": "direction-vectors.nrrd",
+    "direction_vectors_isocortex.nrrd": "direction-vectors.nrrd",
     "[PH]layer_1.nrrd": "[PH]1.nrrd",
     "[PH]layer_2.nrrd": "[PH]2.nrrd",
     "[PH]layer_3.nrrd": "[PH]3.nrrd",
