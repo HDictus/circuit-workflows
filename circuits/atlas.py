@@ -117,6 +117,7 @@ class DownloadAtlas(luigi.Task):
             {"atlasRelease": {"@id": atlas_release_id}, "type": "METypeDensity"},
             limit=10000000,
         )
+
         forge.download(mets, "distribution.contentUrl", self.atlas_path, overwrite=True)
         metypes = forge.as_dataframe(mets)
 
@@ -135,7 +136,7 @@ FILENAME_MAPPING = {
     "mba_hierarchy.json": "hierarchy.json",
     "cell_orientations.nrrd": "orientation.nrrd",
     # This should become unnecessary once the atlas pipeline properly merges direction vectors
-    "direction_vectors_isocortex.nrrd": "direction-vectors.nrrd",
+    "direction_vectors_isocortex_ccfv3.nrrd": "direction-vectors.nrrd",
     "[PH]layer_1.nrrd": "[PH]1.nrrd",
     "[PH]layer_2.nrrd": "[PH]2.nrrd",
     "[PH]layer_3.nrrd": "[PH]3.nrrd",
@@ -234,7 +235,7 @@ def _nonlayer_parent(rmap, id_):
 def layerless_regions(atlas_dir: Path):
     """Return a numpy ndarray of the region annotation excluding layers."""
     atlas_dir = Path(atlas_dir)
-    print("write no layers brain regions")
+
     atlas = Atlas.open(str(atlas_dir))
     brain_regions = VoxelData.load_nrrd(atlas_dir / "brain_regions.nrrd")
     rmap = RegionMap.load_json(atlas_dir / "hierarchy.json")
