@@ -3,7 +3,6 @@ import subprocess
 from pathlib import Path
 
 import luigi
-<<<<<<< HEAD
 
 import yaml
 from circuits import build
@@ -31,16 +30,6 @@ class WriteS2FCalibrationYaml(luigi.Task):
 
     def complete(self):
         return self.output().exists()
-=======
-import subprocess
-from circuits import build
-from pathlib import Path
-import bluepysnap as bp
-import json
-
-
-s2f_script = Path(__file__).parent / "bash_scripts" / 's2f.bash'
->>>>>>> complete build pipeline
 
 
 class S2fRecipe(luigi.Task):

@@ -9,6 +9,7 @@ from circuits import post_process
 import pkg_resources
 from projectionizer import fiber_simulation, step_3_write
 
+
 PROJECTIONIZER_SCRIPT = Path(__file__).parent / "bash_scripts" / "projectionizer.sbatch"
 
 # TODO: the way I have done this is all wrong.
@@ -50,6 +51,8 @@ def srun_task(task, kwargs, module_str, slurm_cmd):
     print("\n\n\n\n\n\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
     print("the above output was for a sub-workflow on another node\n\n\n\n")
 
+class DownloadFlatmap(luigi.Task):
+    pass
 
 class ProjectionFibers(luigi.Task):
 
@@ -83,10 +86,11 @@ class ProjectionFibers(luigi.Task):
                 n_fibers_core=num_core,
                 regions=["VISp"],
                 model_directory=str(model_dir),
-                flatmap_path=(
-                    "/gpfs/bbp.cscs.ch/project/proj68/home/bolanos"
-                    "/NCX_characterization/flatmap/NCX_Left_25um/flatmap.nrrd"
-                ), # TODO: flatmap should be part of atlas
+                flatmap_path=self.circuit_dir,
+                #(
+                #    "/gpfs/bbp.cscs.ch/project/proj68/home/bolanos"
+                #    "/NCX_characterization/flatmap/NCX_Left_25um/flatmap.nrrd"
+                # TODO: flatmap should be part of atlas
                 flatmap_hemisphere="left",
                 offset=0)
             return task_cls, task_params
@@ -100,23 +104,28 @@ class ProjectionFibers(luigi.Task):
         task, kw = self._select_task(self.source_region, self.target_region)
         return task(**kw).complete()
 
-
+class GenerateSynapseDensity(luigi.Task):
+    pass
+    
+    
 class WriteProjectionConfig(luigi.Task):
 
     circuit_dir = luigi.Parameter()
     source_region = luigi.Parameter()
     target_region = luigi.Parameter()
     # TODO: we should incorporate dichotomy in this workflow as well
-    oversampling = luigi.FloatParameter()
+    oversampling = luigi.FloatParameter(default=1.1)
+    synapse_density_path = luigi.Parameter()
 
     def requires(self):
         return (
             self.clone(ProjectionFibers),
-            self.clone(post_process.SpatialIndex)
+            self.clone(post_process.SpatialIndex),
+            self.clone(GenerateSynapseDensity)
         )
 
     def input(self):
-        return self.requires().output()
+        return [req.output() for req in self.requires()]
 
     def run(self):
         if not ((self.source_region, self.target_region) == ("LGd", "VISp")):
@@ -135,7 +144,6 @@ class WriteProjectionConfig(luigi.Task):
         lgn_model = Path(self.input()[0][0]).parent
         fiber_locations = str(self.input()[0][2])
 
-        oversampling = self.oversampling
         common = {
             'circuit_config': str(circuit_dir / 'CircuitConfig'),
             'layers': ['6', '5', '4', '3', '2', '1'],
@@ -152,13 +160,15 @@ class WriteProjectionConfig(luigi.Task):
             'CommonParams': common,
             'ClosestFibersPerVoxel': {'closest_count': 35}, # use default values from SSCX
             'ChooseConnectionsToKeep': {'cutoff_var': 1.0},
-            'FiberAssignment': {'sigma': 120, 'candidate_method': 'lgd-to-visp'},
+            'FiberAssignment': {'sigma': 240, 'candidate_method': 'lgd-to-visp'},
             'SynapseDensity': {
                 'density_params':
                 json.load(open(
-                    pkg_resources.resource_filename(
-                        "circuits", "projections_recipes/lgd-to-visp-density.json"),
-                    'r'))},
+                    self.synapse_density_path, 'r'))},
+                #    pkg_resources.resource_filename(
+                #        # TODO: GenerateSynapseDensity task
+                #        "circuits", "projections_recipes/lgd-to-visp-density.json"),
+                #    'r'))},
             
             'CandidatesByCell': candidates_by_cell
         }
@@ -188,9 +198,9 @@ class ProjectionConnectome(luigi.Task):
             "sbatch", "--account=proj148",
             str(PROJECTIONIZER_SCRIPT.resolve()),
             str((Path(projection_path) / 'config.yaml').resolve()),
-            str(projection_path)
+            str(projection_path),
+            check=True
         )
-
                                                    
     def output(self):
         projection_path = Path(self.input()[2]).parent
@@ -221,17 +231,15 @@ class AddNodeProperties(luigi.Task):
         
         coll = CellCollection.load_sonata(nodes_path)
         backup_path, nodes_path = self.output()
-        print(dir(coll))
-        print(coll.population_name)
-        print("saving backup")
-        coll.save_sonata(self.output()[0])
-        print(coll.as_dataframe())
+
+        coll.save_sonata(backup_path)
+
         to_remove = ['etype', 'mtype', 'morphology']
-        print("removing invalid columns", to_remove)
+
         coll = CellCollection.from_dataframe(
             coll.as_dataframe().drop(columns=to_remove))
         coll.population_name = "projections"
-        print(coll.as_dataframe())
+
         print("adding", properties, "to", nodes_path)
         coll.add_properties(properties, overwrite=True)
         coll.save_sonata(nodes_path)
@@ -241,8 +249,7 @@ class AddNodeProperties(luigi.Task):
 
     def complete(self):
         backup, nodes = self.output()
-        # TODO: code duplication. fix?
         return backup.exists() and (
             nodes.stat().st_mtime >
-            backup_path.stat().st_mtime
+            backup.stat().st_mtime
             )
