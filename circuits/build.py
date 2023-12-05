@@ -13,7 +13,8 @@ from circuits.config_writing import (
     create_cluster_config,
     create_manifest,
     edge_pop_name,
-    node_pop_name
+    node_pop_name,
+    write_blueconfig
 )
 
 class CopyRecipe(luigi.Task):
@@ -119,6 +120,9 @@ class BuildStructural(luigi.Task):
              "--rerun-incomplete"],
             check=True
         )
+        write_blueconfig(Path(self.circuit_dir) / 'sonata' / 'struct_circuit_config.json',
+                         Path(self.bioname_path),
+                         self.output())
 
     def output(self):
         return Path(self.circuit_dir) / 'CircuitConfig_struct'
@@ -177,9 +181,18 @@ class BuildRegion(luigi.Task):
     hemisphere = luigi.Parameter()
     account = luigi.Parameter()
 
+    def output(self):
+        return Path(self.circuit_dir) / "CircuitConfig"
+        
+    def run(self):
+        write_blueconfig(
+            Path(self.requires.output()),
+            Path(self.bioname_path),
+            self.output())
+    
     def requires(self):
         return self.clone(
             BuildFunctional, bioname_path=Path(self.circuit_dir) / 'bioname')
 
     def complete(self):
-        return self.requires().complete()
+        return self.output().exists()

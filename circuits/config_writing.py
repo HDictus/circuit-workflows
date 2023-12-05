@@ -1,5 +1,9 @@
 """Methods for creating configurations for circuit building and calibration."""
 from pathlib import Path
+from bluepy_configfile.configfile import BlueConfigFile
+import bluepysnap as bp
+import json
+import yaml
 
 
 def node_pop_name(region):
@@ -130,7 +134,7 @@ def create_cluster_config(account):
         },
         "touchdetector": {
             "jobname": "td",
-            "salloc": (f"-A {account} -p prod --nodes 128 --cpus-per-task 2"
+            "salloc": (f"-A {account} -p prod --nodes 128 --cpus-per-task 4"
                        " --time 18:00:00 --mem 0 --exclusive")
         },
         "touch2parquet": {
@@ -144,7 +148,7 @@ def create_cluster_config(account):
         },
         "spatial_index_segment": {
             "jobname": "segment_index",
-            "salloc": f"-A {account} -p prod --constraint=cpu --time 12:00:00 --mem 0 --exclusive"
+            "salloc": f"-A {account} -p prod --constraint=cpu --time 12:00:00 -n 129 --mem 0 --exclusive"
         },
         "parquet_to_sonata": {
             "salloc": f"-A {account} -p prod -C cpu -n64 --time 1:00:00 --mem 0"
@@ -209,3 +213,50 @@ def create_s2f_calibration_dicts(bioname_path, region, hemisphere):
             }
         }
     ]
+
+def copy_nodesets_to_targets(circuit_config: Path, node_sets: Path, target_path):
+    circuit = bp.Circuit(circuit_config)
+    sets = json.load(open(node_sets))
+
+    targettext = ""
+    for name, node_set in sets.items():
+        ids = circuit.nodes[circuit.nodes.population_names[0]].ids(node_set)
+        idstring = 'a' + ' a'.join([str(i) for i in ids])
+        targettext += f"\nTarget Cell {name}\n "+"{ \n  "  + idstring  + "\n}\n"
+
+    with open(target_path, 'w') as targetfile:
+        targetfile.write(targettext)
+
+
+def write_blueconfig(circuit_config: Path, bioname: Path, blueconfig_path):
+    """For the moment s2f-recipe and psp-validation don't support sonata configs.
+
+    As a temporary workaround, we write a blueconfig blueconfig_path
+    """
+    # TODO: population names should be region specific
+    # s.t. we can write an old circuitconfig for a particular population of a whole sonata circuit
+    config_dict = json.load(open(circuit_config, 'r'))
+    manifest = yaml.load(open(bioname / 'MANIFEST.yaml', 'r'), Loader=yaml.SafeLoader)
+    oldstyle_config = {
+        'Run': {
+            'Default': {
+                'CircuitPath': str(bioname.parent.resolve()),
+                'CellLibraryFile': config_dict['networks']['nodes'][0]['nodes_file'].replace('$BASE_DIR', str(circuit_config.parent)),
+                'MorphologyPath': str(bioname.parent / "morphologies" / next(config_dict['networks']['nodes']['populations'].keys())),
+                'MorphologyType': 'asc',
+                "METypePath": manifest['common']['synthesize_emodel_release'] + '/hoc_files',
+                "nrnPath": config_dict['networks']['edges'][0]['edges_file'].replace('$BASE_DIR', str(circuit_config.parent)),
+                "Atlas": manifest['common']['atlas'],
+                "BioName": str(bioname.resolve())
+            }
+        }
+    }
+    copy_nodesets_to_targets(
+        circuit_config,
+        circuit_config.parent / 'node_sets.json', 
+        blueconfig_path.parent / 'start.target')
+
+    configfile = BlueConfigFile()
+    configfile.parse_dict(oldstyle_config)
+    with open(blueconfig_path, 'w') as cfgfile:
+        cfgfile.write(str(configfile))
