@@ -70,7 +70,7 @@ assign_emodels:
 
 touchdetector:
   jobname: td
-  salloc: '-A proj148 -p prod --nodes 128 --cpus-per-task 2 --time 18:00:00 --mem 0 --exclusive'
+  salloc: '-A proj148 -p prod --nodes 128 --cpus-per-task 4 --time 18:00:00 --mem 0 --exclusive'
 
 touch2parquet:
   salloc: '-A proj148 -p prod -C cpu -n64 --time 1:00:00 --mem 0'
