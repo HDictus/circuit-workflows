@@ -169,7 +169,7 @@ class BuildFunctional(luigi.Task):
 
     def complete(self):
         edges = (Path(self.circuit_dir) / 'sonata' / 'networks' / 'edges' /
-                 'functional' / "V1_neurons__V1_neurons__chemical_synapse" / "edges.h5")
+                 'functional' / edge_pop_name(self.region) / "edges.h5")
         return self.output().exists() and edges.exists()
 
 
@@ -186,9 +186,11 @@ class BuildRegion(luigi.Task):
         
     def run(self):
         write_blueconfig(
-            Path(self.requires.output()),
-            Path(self.bioname_path),
-            self.output())
+            Path(self.requires().output()),
+            #  TODO: single source of truth
+            Path(self.circuit_dir) / 'bioname',
+            self.output(),
+            self.region)
     
     def requires(self):
         return self.clone(
