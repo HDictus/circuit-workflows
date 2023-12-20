@@ -1,0 +1,28 @@
+reference:
+   author: "Jiang et al. 2011"
+   psp_amplitude:
+       mean: 0.47
+       std: 0.15
+
+# TODO: should really centralize this logic somewhere
+#  if we decide hm... actually jiang's SBC-like is more like
+#  a class including LAC and DAC as well, now we have to remember to change it here...
+pathway:
+   pre: L1_SAC
+   post: L1_SAC
+   constraints:
+       unique_gids: True
+       # TODO: this does not sufficiently describe Jiang's sampling
+       #   better integrate this in the validation framework soon
+       max_dist_x: 125
+       max_dist_y: 125
+
+# TODO: yeah on second thought, let's collect this for the validation framework instead
+#  we can run psp calibration sims through it
+protocol:
+   record_dt: 0.1
+   # no hold_V reported in the experiment. They must have left them at resting potential.
+   # so this hold_V here is bollocks
+   hold_V: -76.6
+   t_stim: 500
+   t_stop: 1000
