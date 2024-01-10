@@ -77,7 +77,9 @@ class S2fRecipe(luigi.Task):
 #   that doesn't make sense for the moment.
 #   actually, ideally each psp validation should be very specific
 #   about which region its in.
-class PSPValidation(luigi.Task):
+# TODO: rather than copying all psp yamls, copy those relevant to the region.
+# that's something for the copyrecipe task...
+class PSPCalibration(luigi.Task):
     
     circuit_dir = luigi.Parameter()
     account = luigi.Parameter()
@@ -92,23 +94,23 @@ class PSPValidation(luigi.Task):
     def bioname_path(self):
         return Path(self.circuit_dir) / 'bioname'
 
+    # TODO: should be a parameter that defaults to this
     @property
     def recipe_path(self):
-        return Path(self.bioname_path) / 'psp-validation'
-    
-    def input(self):
-        return list(self.recipe_path.glob("*/*.yaml"))
+        return Path(self.bioname_path) / 'psp-calibration'
     
     def output(self):
-        return Path(self.circuit_dir) / 'psp-validation'
+        return Path(self.circuit_dir) / 'psp-calibration'
     
     def run(self):
         subprocess.run(
             ["bash",
              PSP_SCRIPT.resolve(),
-             self.circuit_dir.resolve(),
-             self.recipe_path.resolve()],
+             Path(self.circuit_dir).resolve(),
+             Path(self.recipe_path).resolve()],
             check=True
         )
+        (self.output() / '_SUCCESS').write_text(' ')
 
-        
+    def complete(self):
+        return (self.output() / '_SUCCESS').exists()

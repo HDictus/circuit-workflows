@@ -5,8 +5,10 @@ import json
 import bluepysnap as bp
 import subprocess
 from pathlib import Path
-from circuits import post_process
+from circuits import post_process, build
 import pkg_resources
+from scipy.signal import decimate
+from voxcell import VoxelData
 from projectionizer import fiber_simulation, step_3_write
 
 
@@ -47,26 +49,57 @@ def srun_task(task, kwargs, module_str, slurm_cmd):
     cmd = slurm_cmd + task_to_cmd(task, kwargs, 'projectionizer.fiber_simulation')
     print("We're going to run a luigi task on another node through srun.")
     print("This may cause some unexpected output")
+    print("Command:", *cmd)
+    print("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!\n\n\n\n\n\n")
     subprocess.run(cmd, check=True)
     print("\n\n\n\n\n\n!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!")
     print("the above output was for a sub-workflow on another node\n\n\n\n")
 
+
 class DownloadFlatmap(luigi.Task):
-    pass
+    
+    circuit_dir = luigi.Parameter()
+    
+    @property
+    def atlas_dir(self):
+        # TODO: there should be a single source of truth for this default
+        return Path(self.circuit_dir) / '.atlas'
+    
+    def output(self):
+        return self.atlas_dir / 'mouse_isocortex_enhanced' / 'flatmap_both_downsampled.nrrd'
+    
+    def run(self):
+        subprocess.run(['wget', 'https://zenodo.org/records/8316357/files/mouse_isocortex_enhanced.zip'], cwd=self.atlas_dir, check=True)
+        subprocess.run(['unzip', 'mouse_isocortex_enhanced.zip'], cwd=self.atlas_dir, check=True)
+        flatmap = VoxelData.load_nrrd(self.atlas_dir / 'mouse_isocortex_enhanced' / 'flatmap_both.nrrd')
+        print("Downsampling the flatmap to 25um...")
+        vd_25um = VoxelData.load_nrrd(self.atlas_dir / 'brain_regions.nrrd')
+        shape_25um = vd_25um.shape
+        voxel_positions = vd_25um.indices_to_positions(np.transpose(np.nonzero(np.ones(shape_25um))))
+        voxel_values = flatmap.lookup(voxel_positions)
+        vd_25um.with_data(voxel_values.reshape(shape_25um + (2,))).save_nrrd(self.output())
+        
+        
+    def complete(self):
+        return self.output().exists()
+
 
 class ProjectionFibers(luigi.Task):
 
     source_region = luigi.Parameter()
     target_region = luigi.Parameter()
     circuit_dir = luigi.Parameter()
+    projection_dir = luigi.Parameter()
+    hemisphere = luigi.Parameter(default='left')
+    account = luigi.Parameter(default='proj148')
 
     def requires(self):
-        return self.clone(post_process.SpatialIndex)
+        return self.clone(build.BuildRegion, region=self.target_region), self.clone(DownloadFlatmap)
 
     # TODO: perhaps this should be a subprocess.run which calls srun and a separate luigi scheduler?
     def run(self):
-        # TODO parameterize account
-        slurm_cmd = ['srun', '--account=proj148', '--mem=128G', '--time=1:00:00']
+        Path(self.projection_dir).parent.mkdir(exist_ok=True)
+        slurm_cmd = ['srun', f'--account={self.account}', '--exclusive', '--mem=128G', '--pty', '--time=30:00']
         task, kwargs = self._select_task(self.source_region, self.target_region)
         srun_task(task, kwargs, 'projectionizer.fiber_simulation', slurm_cmd)
         if not self.complete():
@@ -77,7 +110,7 @@ class ProjectionFibers(luigi.Task):
         if (source, target) == ('LGd', 'VISp'):
             num_core, num_shell = get_core_shell_neurons(
                 bp.Circuit(Path(self.circuit_dir) / "sonata" / "circuit_config.json"))
-            model_dir = Path(self.circuit_dir) / 'lgn'
+            model_dir = Path(self.projection_dir)
             circuit_config = Path(self.circuit_dir) / "CircuitConfig"
             task_cls = fiber_simulation.GenerateLGNFibers
             task_params=dict(
@@ -86,12 +119,13 @@ class ProjectionFibers(luigi.Task):
                 n_fibers_core=num_core,
                 regions=["VISp"],
                 model_directory=str(model_dir),
-                flatmap_path=self.circuit_dir,
+                # TODO: single source of this pls
+                flatmap_path=self.requires()[1].output(),
                 #(
                 #    "/gpfs/bbp.cscs.ch/project/proj68/home/bolanos"
-                #    "/NCX_characterization/flatmap/NCX_Left_25um/flatmap.nrrd"
+                #    "/NCX_characterization/flatmap/NCX_Right_25um/flatmap.nrrd"
                 # TODO: flatmap should be part of atlas
-                flatmap_hemisphere="left",
+                hemisphere=self.hemisphere,
                 offset=0)
             return task_cls, task_params
         raise NotImplementedError()
@@ -105,27 +139,51 @@ class ProjectionFibers(luigi.Task):
         return task(**kw).complete()
 
 class GenerateSynapseDensity(luigi.Task):
-    pass
     
+    synapse_density_json = luigi.Parameter()
+    
+    def output(self):
+        return Path(self.synapse_density_json)
+    
+    def complete(self):
+        return self.output().exists()
+    
+    def run(self):
+        """For now, copy old density file."""
+        old_density = pkg_resources.resource_filename(
+            "circuits", "projections_recipes/lgd-to-visp-density.json")
+        self.output().write_text(
+            Path(old_density).read_text(encoding='utf-8'))
+
     
 class WriteProjectionConfig(luigi.Task):
 
     circuit_dir = luigi.Parameter()
+    projection_dir = luigi.Parameter()
     source_region = luigi.Parameter()
     target_region = luigi.Parameter()
+    account = luigi.Parameter()
+    hemisphere = luigi.Parameter(default='left')
     # TODO: we should incorporate dichotomy in this workflow as well
     oversampling = luigi.FloatParameter(default=1.1)
-    synapse_density_path = luigi.Parameter()
+
+    @property
+    def synapse_density_json(self):
+        return Path(self.projection_dir) / 'synapse_density.json'
 
     def requires(self):
         return (
             self.clone(ProjectionFibers),
-            self.clone(post_process.SpatialIndex),
-            self.clone(GenerateSynapseDensity)
+            self.clone(build.BuildRegion, region=self.target_region),
+            self.clone(GenerateSynapseDensity, 
+                       synape_density_json=self.synapse_density_json)
         )
 
     def input(self):
         return [req.output() for req in self.requires()]
+    
+    def output(self):
+        return Path(self.projection_dir) / 'config.yaml'
 
     def run(self):
         if not ((self.source_region, self.target_region) == ("LGd", "VISp")):
@@ -133,9 +191,10 @@ class WriteProjectionConfig(luigi.Task):
             raise NotImplementedError("TODO")
 
         circuit_dir = Path(self.circuit_dir)
-        config_path = Path(self.projections_dir) / 'config.yaml'
+        config_path = self.output()
         regions = [self.target_region]
-        spatial_index = Path(self.input()[1])
+        spatial_index = post_process.segment_index_path(
+            self.circuit_dir, self.target_region)
         
         candidates_by_cell = {
             'cortex_rfs_path': str(lgn_model / "cortex-rfs.csv"),
@@ -164,7 +223,7 @@ class WriteProjectionConfig(luigi.Task):
             'SynapseDensity': {
                 'density_params':
                 json.load(open(
-                    self.synapse_density_path, 'r'))},
+                    self.synapse_density_json, 'r'))},
                 #    pkg_resources.resource_filename(
                 #        # TODO: GenerateSynapseDensity task
                 #        "circuits", "projections_recipes/lgd-to-visp-density.json"),
@@ -179,31 +238,33 @@ class WriteProjectionConfig(luigi.Task):
 class ProjectionConnectome(luigi.Task):
 
     circuit_dir = luigi.Parameter()
+    projection_dir = luigi.Parameter()
     source_region = luigi.Parameter()
     target_region = luigi.Parameter()
+    hemisphere = luigi.Parameter(default='left')
+    account = luigi.Parameter(default='proj148')
     
     def requires(self):
         return (
-            self.clone(post_process.SpatialIndex),
             self.clone(ProjectionFibers),
             self.clone(WriteProjectionConfig)
-            )
+        )
 
     def input(self):
         return [required.output() for required in self.requires()]
 
     def run(self):
-        projection_path = self.input()[2]
+        projection_config = self.input()[1]
         subprocess.run(
-            "sbatch", "--account=proj148",
+            "sbatch", "--account={self.account}",
             str(PROJECTIONIZER_SCRIPT.resolve()),
-            str((Path(projection_path) / 'config.yaml').resolve()),
-            str(projection_path),
+            projection_config.resolve(),
+            (Path(self.projection_dir) / 'projections').resolve(),
             check=True
         )
                                                    
     def output(self):
-        projection_path = Path(self.input()[2]).parent
+        projection_path = Path(self.input()[1]).parent
         nodes = Path(projection_path) / 'projections-nodes.h5'
         edges = Path(projection_path) / 'projections-edges.h5'
         return nodes, edges
@@ -219,6 +280,7 @@ class AddNodeProperties(luigi.Task):
     circuit_dir = luigi.Parameter()
     source_region = luigi.Parameter()
     target_region = luigi.Parameter()
+    projection_dir = luigi.Parameter()
     
     def requires(self):
         return self.clone(ProjectionConnectome)
@@ -227,7 +289,7 @@ class AddNodeProperties(luigi.Task):
         from shutil import copy
         from voxcell import CellCollection                           
         properties = {'region': self.source_region}
-        nodes_path = projection_path / "projections-nodes.h5"
+        nodes_path = Path(self.projection_dir / 'projections' / "projections-nodes.h5")
         
         coll = CellCollection.load_sonata(nodes_path)
         backup_path, nodes_path = self.output()

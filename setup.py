@@ -22,7 +22,7 @@ setup(
         'numpy',
         'pyyaml',
         'voxcell',
-        'circuit-build==5.0.2',
+        'circuit-build==5.1.0',
         'bluepysnap',
         'bluepy-configfile',
         'projectionizer>=3.0.0.dev0',

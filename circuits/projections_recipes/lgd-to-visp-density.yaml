@@ -1,4 +1,4 @@
-# from fluoresence data in Ji et al. 2016, scaled to match same peak density as SSCX data.
+# from fluoresence data in Kloc et al. 2014 scaled to match same peak density as SSCX data.
 # TODO: formalize this processing as a task instead of saving its output
 
 - density_profile:
