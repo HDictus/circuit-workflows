@@ -1,10 +1,14 @@
 import luigi
 from importlib import resources
 from pathlib import Path
+from circuits.simulation_analysis import synapses_per_connection, pathway_edges, all_mtypes
 import subprocess
 import json
+import bluepysnap as bp
 import analysis_neuro.analyses as ana
 import bluebrain_models
+import fz_td_recipe
+
 
 
 class WriteManipulatorConfig(luigi.Task):
@@ -31,41 +35,49 @@ class WriteManipulatorConfig(luigi.Task):
             "seed": 3210,
             "N_split_nodes": 1,
         }
-        manipulation_base = {
-          "source": "conn_rewiring",
-          "keep_indegree": False,
-          "amount_pct": 100.0,
-          "morph_ext": "swc",
-          "gen_method": "randomize",
-          "model_config": {
-            "prob_model_spec": {
-              "model": "RcorrStructuralConnProb",
-              "response_correlation": f"{self.response_correlation}",
-              "correlation_exponent": 1
-            },
-            "nsynconn_model_spec": {
-              "model": "ResponseCorrelationNsyn",
-              "response_correlation": f"{self.response_correlation}",
-              "correlation_exponent": 1
-            },
-            "parameter_model_spec": {
-              "model": "ResponseCorrelationConductance",
-              "response_correlation": f"{self.response_correlation}",
-              "correlation_exponent": 1
-            },
-            "delay_model_spec": {
-              "model": "StructuralDelay",
-              "struct_circuit_config": f"{struct_config}",
-              "recipe": f"{self.recipe_path}"
-            }
-          }
-        }
+
+        # TODO: read the delay from the recipe
         # TODO: breaking this down makes it seem less clear, but there must be a better way
+        mtypes = all_mtypes(self.circuit_config_path)
         config_base['manip'] = {
             "name": "RewireBasedOnResponseCorrelation",
-            'fcts': [{**manipulation_base, 'syn_class': sclass}
-                     for sclass in ['EXC', 'INH']]}
+            'fcts': [self._create_pathway_models(pre, post)
+                     for pre in mtypes for post in mtypes]}
         self.output().write_text(json.dumps(config_base))
+
+    def _create_pathway_models(self, pre, post):
+        out = {
+            "source": "conn_correlation",
+            "pre_mtype": pre,
+            "post_mtype": post,
+            'model_config': {
+                "prob_model": {
+                    "model": "RcorrStructuralConnProb",
+                    "response_correlation": f"{self.response_correlation}",
+                    "correlation_exponent": 1,
+                },
+                "nsynconn_model": {
+                    "model": "ResponseCorrelationNsyn",
+                    "response_correlation": f"{self.response_correlation}",
+                    "correlation_exponent": 1
+                },
+                "props_model": {
+                    "model": "ResponseCorrelationConductance",
+                    "response_correlation": f"{self.response_correlation}",
+                    "correlation_exponent": 1
+                },
+                "delay_model": {
+                    "model": "LinDelayModel",
+                    "delay_mean_coeff_a": 0.1, # base delay for release of transmitter
+                    "delay_mean_coeff_b": 1/300 # delay per um3 axon
+                    "delay_std": 0,
+                    "delay_min": 0.1
+                    # TODO: get these from the recipe
+                    # TODO: can we give LinDelayModel better names?
+                }
+            }
+        }
+        return out
 
     def output(self):
         return Path(self.output_path) / 'manip_config.json'

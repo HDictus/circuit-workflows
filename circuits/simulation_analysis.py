@@ -49,7 +49,7 @@ class CalculateResponseCorrelation(_SimAnalyzerTask):
     def complete(self):
         return self.output().exists()
 
-def _all_mtypes(path):
+def all_mtypes(path):
     mtypes = bp.Circuit(path).nodes[NODE_POP].get(properties=['mtype'])
     return mtypes['mtype'].unique()
 
@@ -62,7 +62,7 @@ class CalculateViableCorrelation(_SimAnalyzerTask):
     struct_config_path = luigi.Parameter()
 
     def requires(self):
-        mtypes = _all_mtypes(self.circuit_config_path)
+        mtypes = all_mtypes(self.circuit_config_path)
         required = []
         for pre_mtype, post_mtype in itertools.product(mtypes, mtypes):
             required.append(self.clone(CalculatePathwayCorrelation,
@@ -118,24 +118,11 @@ class ViablePathwayConnections(_SimAnalyzerTask):
     pre_mtype = luigi.Parameter()
     post_mtype = luigi.Parameter()
 
-    # TODO: could be module-level
-    def _synapses_per_connection(self, df):
-        return df.assign(nsyn=1).groupby(
-            ['@source_node', '@target_node']).nsyn.sum()
-
-    # TODO: could be module-level
-    def pathway_edges(self, circuit):
-        return circuit.edges[EDGE_POP].pathway_edges(
-                source=self.pre_mtype,
-                target=self.post_mtype,
-                properties=['@source_node', '@target_node']
-        )
-
     def _select_viable_pairs(self, circuit, struct):
-        functional = self.pathway_edges(circuit)
-        min_nsyn = self._synapses_per_connection(functional).min()
-        structural_connections = self._synapses_per_connection(
-            self.pathway_edges(struct)
+        functional = pathway_edges(self, circuit)
+        min_nsyn = synapses_per_connection(functional).min()
+        structural_connections = synapses_per_connection(
+            pathway_edges(self, struct)
         )
         viable_connections = structural_connections[structural_connections >= min_nsyn]
         return viable_connections
@@ -186,3 +173,16 @@ class CalculatePathwayCorrelation(_SimAnalyzerTask):
 
     def output(self):
         return self.cache_path / f"{self.pre_mtype}-{self.post_mtype}-corr.feather"
+
+
+def synapses_per_connection(df):
+    return df.assign(nsyn=1).groupby(
+        ['@source_node', '@target_node']).nsyn.sum()
+
+
+def pathway_edges(obj, circuit):
+    return circuit.edges[EDGE_POP].pathway_edges(
+            source=obj.pre_mtype,
+            target=obj.post_mype,
+            properties=['@source_node', '@target_node']
+    )
