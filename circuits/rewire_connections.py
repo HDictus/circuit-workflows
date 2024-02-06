@@ -87,6 +87,9 @@ class WriteManipulatorConfig(luigi.Task):
 
         nconn_by_num_appositions = syn_per_conn.groupby(appositions_by_pair).count()
 
+        # put pconn_by_n_appositions and nsyn_distr functionality in connectome_manipulator
+        # and import it here.
+        
         pathway_nconn = len(syn_per_conn)
         out = {
             "source": "conn_correlation",
@@ -188,8 +191,8 @@ class RewireBasedOnRCorr(luigi.Task):
 
     def run(self):
         config = self.requires().output()
-        return subprocess.run(
-            [" ".join(["srun",
+        cmd = " ".join([
+            "srun",
             f"--account={self.account}",
             "--time=3:00:00",
             "--mem=0",
@@ -197,10 +200,14 @@ class RewireBasedOnRCorr(luigi.Task):
             "connectome-manipulator",
             "-vv",
             "manipulate-connectome",
+            "--parallel",
             # TODO: fix to use set probabilities
-            "--splits", "10",
+            "--splits", "72",
             str(config),
-            "--output-dir", str(self.output_path)])],
+            "--output-dir", str(self.output_path)])
+        print("Running command: ", cmd)
+        return subprocess.run(
+            [cmd],
             shell=True,
             check=True
         )
