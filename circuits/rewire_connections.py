@@ -25,8 +25,7 @@ class WriteManipulatorConfig(luigi.Task):
     struct_config_path = luigi.Parameter()
     response_correlation = luigi.Parameter()
     output_path = luigi.Parameter()
-    recipe_path = luigi.Parameter()
-    pathways = luigi.ListParameter()
+    pathways = luigi.ListParameter(default=[])
     edge_pop = luigi.Parameter(default="V1_neurons__V1_neurons__chemical_synapse") # TODO: shouldn't be necessary
 
     def run(self):
@@ -45,27 +44,33 @@ class WriteManipulatorConfig(luigi.Task):
 
         # TODO: read the delay from the recipe
         # TODO: breaking this down makes it seem less clear, but there must be a better way
-        mtypes = all_mtypes(self.circuit_config_path)
+        if len(self.pathways) == 0:
+            mtypes = all_mtypes(self.circuit_config_path)
+            pathways = [(pre_mt, post_mt) for pre_mt in mtypes for post_mt in mtypes]
+        else:
+            pathways = self.pathways
         config_base['manip'] = {
             "name": "RewireBasedOnResponseCorrelation",
             'fcts': [self._create_pathway_models(pre, post)
-                     for pre, post in tqdm.tqdm(self.pathways)]}
-        self.output().write_text(json.dumps(config_base))
+                     for pre, post in tqdm.tqdm(pathways)]}
+        self.output().write_text(json.dumps(config_base, indent=4))
 
-    @property
-    def recipe(self):
-        return fz_td_recipe.Recipe(self.recipe_path)
 
     @lazy
     def _circuit_model(self):
         return bluebrain_models.BBPCircuit(self.circuit_config_path)
 
+
+    @lazy
+    def edges(self):
+        return bp.Circuit(self.circuit_config_path).edges[self.edge_pop]
+    
     def _connections(self, pre, post):
         # This functionaility is repeated over and over
         #   best to have it in one place only : i.e. bluebrain_models
         #   only in this case we have to specify an edgepop, which bb-models doesn't support
         #   so we'd need a PR to make nconns public, easy to use, and also to support specifying an edge pop
-        conns = bp.Circuit(self.circuit_config_path).edges[self.edge_pop].pathway_edges(
+        conns = self.edges.pathway_edges(
             source={'mtype': pre},
             target={'mtype': post},
             properties=['@source_node', '@target_node']
@@ -79,47 +84,13 @@ class WriteManipulatorConfig(luigi.Task):
         #    so circuit_config_path will have to be to the base circuit, only rcorr will be different on each iteration
         # TODO: separate structural from functional constraint
         mtype_rcorr_file = Path(self.response_correlation).parent / f"{pre}-{post}-corr.feather"
-        syn_per_conn = self._connections(pre, post)
-        rcorr = pd.read_feather(mtype_rcorr_file).set_index(
-            ['@source_node', '@target_node'])
-        appositions_by_pair = rcorr['n_appositions']
-        nsyn_cumulative_density = cd_by_group(syn_per_conn, appositions_by_pair)
-
-        nconn_by_num_appositions = syn_per_conn.groupby(appositions_by_pair).count()
-
-        # put pconn_by_n_appositions and nsyn_distr functionality in connectome_manipulator
-        # and import it here.
-        
-        pathway_nconn = len(syn_per_conn)
         out = {
             "source": "conn_correlation",
             "syn_class": None,
+            "rcorr_file": f"{mtype_rcorr_file}",
             "sel_src": {"mtype": pre},
             "sel_dest": {"mtype": post},
-            "pre_mtype": pre, # TODO: remove
-            "post_mtype": post,
             'model_config': {
-                "prob_model": {
-                    "model": "RcorrStructuralConnProb",
-                    "constraints": f"{mtype_rcorr_file}",
-                    "pconn_by_n_appositions": [
-                        [int(n) for n in nconn_by_num_appositions.index],
-                        [int(n) for n in nconn_by_num_appositions.values/nconn_by_num_appositions.sum()]
-                    ]
-                },
-                "nsynconn_model": {
-                    "model": "RcorrStructuralNsyn",
-                    "constraints": f"{mtype_rcorr_file}",
-                    "nsyn_distr": {
-                        napp: {nsyn: [float(interval.left), float(interval.right)]
-                               for nsyn, interval in series.items()}
-                        for napp, series in nsyn_cumulative_density.items()
-                    }
-                },
-                "props_model": {
-                    "model": "ResponseCorrelationConductance",
-                    "response_correlation": f"{mtype_rcorr_file}",
-                },
                 "delay_model": {
                     "model": "LinDelayModel",
                     "delay_mean_coeff_a": 0.1, # base delay for release of transmitter
@@ -181,36 +152,54 @@ class RewireBasedOnRCorr(luigi.Task):
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
     response_correlation = luigi.Parameter()
-    recipe_path = luigi.Parameter()
     output_path = luigi.Parameter()
-    pathways = luigi.ListParameter()
+    pathways = luigi.ListParameter(default=[])
     account=luigi.Parameter(default='proj148')
 
+    debug = True
+    
     def requires(self):
         return self.clone(WriteManipulatorConfig)
 
     def run(self):
         config = self.requires().output()
-        cmd = " ".join([
+        cmd = [
             "srun",
             f"--account={self.account}",
             "--time=3:00:00",
             "--mem=0",
+            "--nodes=5",
+            "--partition=prod",
             "--pty",
             "connectome-manipulator",
             "-vv",
             "manipulate-connectome",
-            "--parallel",
             # TODO: fix to use set probabilities
+            "--parallel",
             "--splits", "72",
+            "--convert-to-sonata",
             str(config),
-            "--output-dir", str(self.output_path)])
+            "--output-dir", str(self.output_path)]
+        if self.debug:
+            print(cmd)
+            cmd.remove('--parallel')
+            cmd.remove('--nodes=5')
+            cmd.remove('--partition=prod')
+            
+            
+        cmd = " ".join(cmd)
         print("Running command: ", cmd)
         return subprocess.run(
             [cmd],
             shell=True,
             check=True
         )
+
+    def output(self):
+        return Path(self.output_path) / 'circuit_config.json'
+
+    def complete(self):
+        return self.output().exists()
 
 
 # TODO: general-purpose histogram plotter
@@ -235,9 +224,8 @@ class VerifyRewiredNsyn(luigi.Task):
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
     response_correlation = luigi.Parameter()
-    recipe_path = luigi.Parameter()
     output_path = luigi.Parameter()
-    pathways = luigi.ListParameter()
+    pathways = luigi.ListParameter([])
     account=luigi.Parameter(default='proj148')
 
     def requires(self):
@@ -265,9 +253,8 @@ class VerifyRewiredConn(luigi.Task):
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
     response_correlation = luigi.Parameter()
-    recipe_path = luigi.Parameter()
     output_path = luigi.Parameter()
-    pathways = luigi.ListParameter()
+    pathways = luigi.ListParameter([])
     account=luigi.Parameter(default='proj148')
 
     def requires(self):
@@ -295,9 +282,8 @@ class VerifyRewiredGsyn(luigi.Task):
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
     response_correlation = luigi.Parameter()
-    recipe_path = luigi.Parameter()
     output_path = luigi.Parameter()
-    pathways = luigi.ListParameter()
+    pathways = luigi.ListParameter(default=[])
     account=luigi.Parameter(default='proj148')
 
     def run(self):
@@ -311,9 +297,8 @@ class VerifyRewired(luigi.Task):
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
     response_correlation = luigi.Parameter()
-    recipe_path = luigi.Parameter()
     output_path = luigi.Parameter()
-    pathways = luigi.ListParameter()
+    pathways = luigi.ListParameter(default=[])
     account=luigi.Parameter(default='proj148')
 
     def requires(self):
@@ -326,29 +311,22 @@ class ValidateRcorrRewiring(luigi.Task):
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
     response_correlation = luigi.Parameter()
-    recipe_path = luigi.Parameter()
     output_path = luigi.Parameter()
-    rewiring_parameters = luigi.DictParameter()
+    pathways = luigi.ListParameter(default=[])
     account=luigi.Parameter(default='proj148')
 
-    def hash_parameters(self, parameters):
-        return "_".join(["{key}:{value}"] for key, value in parameters.items())
-
-    def add_parameters_to_output_path(self):
-        return Path(self.output_path) / self.hash_parameters(self.rewiring_parameters)
-
     def requires(self):
+
         return self.clone(
-            RewireBasedOnRCorr,
-            **self.rewiring_parameters,
-            output_path=self.output().parent
+            VerifyRewired,
+            output_path=self.output().parent,
         )
 
     def input(self):
         return self.requires().output()
 
     def output(self):
-        return self.add_parameters_to_output_path() / "validation_report"
+        return Path(self.output_path) / "validation_report"
 
     def complete(self):
         return self.output().exists()
