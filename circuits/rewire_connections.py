@@ -180,7 +180,7 @@ class RewirePathway(luigi.Task):
         return Path(self.output_path) / 'parquet' / f'{self.pre_mtype}-{self.post_mtype}.parquet'
 
     def complete(self):
-        return self.output().exists()
+        return self.output().exists() or (Path(self.output_path) / 'empty' / f'{self.pre_mtype}-{self.post_mtype}.empty').exists()
 
 
 def run_pathway_rewiring(circuit_config_path, struct_config_path, response_correlation, edge_pop, pre_mtype, post_mtype, output):
@@ -195,6 +195,9 @@ def run_pathway_rewiring(circuit_config_path, struct_config_path, response_corre
         properties=['@source_node', '@target_node'] + list(edges_object.property_names)
     )
     if len(prev_edges) == 0:
+        emptypath = Path(output).parent.parent / 'empty'
+        emptypath.mkdir(exist_ok=True)
+        (emptypath / f'{pre_mtype}-{post_mtype}.empty').write_text('No edges')
         return
     struct_edges = struct_object.pathway_edges(
         source={'mtype': pre_mtype},
@@ -204,8 +207,8 @@ def run_pathway_rewiring(circuit_config_path, struct_config_path, response_corre
     
     from connectome_manipulator.connectome_manipulation.manipulation.conn_correlation import\
         _rewire_based_on_rcorr
-    rcorr = pd.read_feather(response_correlation).set_index(
-        ['@source_node', '@target_node'])
+    rcorr = pd.read_feather(response_correlation)
+    rcorr = rcorr.set_index(['@source_node', '@target_node'])
     n_appositions = rcorr['n_appositions']
     rcorr = rcorr['r']
     delay_model = {
@@ -237,26 +240,34 @@ class RewireBasedOnRCorr(luigi.Task):
         return Path(self.response_correlation).parent / f"{pre}-{post}-corr.feather"
     
     def requires(self):
-        if len(self.pathways) == 0:
-            mtypes = all_mtypes(self.circuit_config_path)
-            pathways = [(pre_mt, post_mt) for pre_mt in mtypes for post_mt in mtypes]
-        else:
-            pathways = self.pathways
+        # if len(self.pathways) == 0:
+        #     mtypes = all_mtypes(self.circuit_config_path)
+        #     pathways = [(pre_mt, post_mt) for pre_mt in mtypes for post_mt in mtypes]
+        # else:
+        #     pathways = self.pathways
 
-        return (
-            self.clone(
-                RewirePathway,
-                response_correlation=self._rcorr_for_pathway(pathway),
-                pre_mtype=pathway[0],
-                post_mtype=pathway[1])
-            for pathway in pathways)
+        # return (
+        #     self.clone(
+        #         RewirePathway,
+        #         response_correlation=self._rcorr_for_pathway(pathway),
+        #         pre_mtype=pathway[0],
+        #         post_mtype=pathway[1])
+        #     for pathway in pathways)
+        return
 
     def output(self):
         return Path(self.output_path) / 'edges.h5', Path(self.output_path) / 'circuit_config.json'
     
     def run(self):
+        bash = Path(__file__).parent / 'bash_scripts' / 'rewire_pathways.bash'
+        cmd = f'bash {bash} {self.circuit_config_path} {self.struct_config_path} {self.response_correlation} {self.edge_pop} {self.output_path}'
+        print(cmd)
+        subprocess.run(
+            [cmd],
+            shell=True,
+            check=True)
         edges = bp.Circuit(self.circuit_config_path).edges[self.edge_pop]
-        from connectome_manipulator.connnectome_manipulation.converters import parquet_to_sonata
+        # from connectome_manipulator.connnectome_manipulation.converters import parquet_to_sonata
         out_edges, out_config = self.output()
         nodes = (_nodes_to_series(edges.source), _nodes_to_series(edges.target))
         parquet_to_sonata(
