@@ -2,6 +2,45 @@ from pathlib import Path
 import subprocess
 import luigi
 from circuits import simulation_analysis, rewire_connections
+import vision_analyses
+
+
+class DownloadImageNette(luigi.Task):
+
+    data_path = luigi.Parameter()
+
+    def output(self):
+        return Path(self.data_path) / 'imagenette2-320'
+
+    def complete(self):
+        return self.output().exists()
+
+    def run(self):
+        vision_analyses.stimuli.natural_images.download_imagenette(self.data_path)
+
+
+class CreateNaturalImagesStimulus(luigi.Task):
+
+    stimulus_path = luigi.Parameter()
+
+    def requires(self):
+        return DownloadImageNette(data_path=self.data_path)
+
+    @property
+    def data_path(self):
+        cache_path = Path(__file__).parent / '.data_cache'
+        cache_path.mkdir(exist_ok=True)
+        return cache_path / 'imagenette'
+    
+    def run(self):
+        stimulus_dict = vision_analyses.stimuli.natural_images.create(imagenette=self.data_path)
+        vision_analyses.stimulus_io.save_stimulus(stimulus_dict, self.output())
+
+    def output(self):
+        return Path(self.stimulus_path)
+
+    def complete(self):
+        return self.output().exists()
 
 
 # TODO: this solution is far from clean
@@ -10,24 +49,32 @@ class _RunNaturalImagesSimulation(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
 
+    def requires(self):
+        return CreateNaturalImagesStimulus(stimulus_path=self.stim_path) 
+    
     def run(self):
-        subprocess.run(
-            ["bbp-workflow",
-             "launch",
-             "--follow",
-             "natural_images",
-             "NaturalImages",
-             "--config=workflows/simulations.cfg",
-             f"circuit-config-path={self.circuit_config_path}",
-             f"sim-path={self.sim_path}"],
-            shell=True,
-            check=True
-        )
+        # TODO: write config task
+        cmd = [
+            "bbp-workflow",
+            "launch",
+            "--follow",
+            "vision_analyses.simulations",
+            "NaturalImages",
+            "--config=workflows/simulations.cfg",
+            f"circuit-config-path={self.circuit_config_path}",
+            f"stimulus_path={self.stim_path}"
+            f"sim-path={self.sim_path}"]
+        print("running command:", *cmd)
+        subprocess.run(" ".join(cmd), shell=True, check=True)
 
 
     @property
     def sim_path(self):
         return Path(self.circuit_config_path).parent / 'simulations' / 'natural-images'
+
+    @property
+    def stim_path(self):
+        return self.sim_path / "stimulus"
     
     def output(self):
         return self.sim_path / "0" / "simulation_config.json",

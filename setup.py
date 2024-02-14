@@ -24,6 +24,9 @@ setup(
         'voxcell',
         'circuit-build',
         'bluepysnap',
+        'bbp-workflow-cli',
+        'pyminicli',
+        'bluebrain-models'
     ],
     extras_require={"docs": ["sphinx", "sphinx-bluebrain-theme"]},
     project_urls={

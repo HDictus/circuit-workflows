@@ -147,6 +147,140 @@ def cd_by_group(variable, group_by):
 #   we would need to add an argument to each method separately after we create support for it
 #   The number of keyword arguments to each method will quickly get out of hand.
 
+class RewirePathway(luigi.Task):
+
+    circuit_config_path = luigi.Parameter()
+    struct_config_path = luigi.Parameter()
+    response_correlation = luigi.Parameter()
+    output_path = luigi.Parameter()
+    pre_mtype = luigi.Parameter()
+    post_mtype = luigi.Parameter()
+    edge_pop = luigi.Parameter(default="V1_neurons__V1_neurons__chemical_synapse") # TODO: shouldn't be necessary
+
+    def run(self):
+        script_path = Path(__file__).parent / 'scripts' / 'run_pathway_rewiring.py'
+        command = (
+            f'srun --account=proj148 --mem=0 --time=1:00:00 python  {script_path} ' +
+            f'{self.circuit_config_path} ' +
+            f'{self.struct_config_path} ' +
+            f'{self.response_correlation} ' +
+            f'{self.edge_pop} ' +
+            f'{self.pre_mtype} ' +
+            f'{self.post_mtype} ' +
+            f'{self.output()} '
+        )
+        print("---\nrunning command:\n", command, "---")
+        subprocess.run(
+            [command],
+            check=True,
+            shell=True
+        )
+
+    def output(self):
+        return Path(self.output_path) / 'parquet' / f'{self.pre_mtype}-{self.post_mtype}.parquet'
+
+    def complete(self):
+        return self.output().exists()
+
+
+def run_pathway_rewiring(circuit_config_path, struct_config_path, response_correlation, edge_pop, pre_mtype, post_mtype, output):
+    """Currently the parallelization scheme of connectome-manipulator doesn't work for this usecase, so we use this method o get around it."""
+    circ = bp.Circuit(circuit_config_path)
+    struct = bp.Circuit(struct_config_path)
+    edges_object = circ.edges[edge_pop]
+    struct_object = struct.edges[edge_pop]
+    prev_edges = edges_object.pathway_edges(
+        source={'mtype': pre_mtype},
+        target={'mtype': post_mtype},
+        properties=['@source_node', '@target_node'] + list(edges_object.property_names)
+    )
+    if len(prev_edges) == 0:
+        return
+    struct_edges = struct_object.pathway_edges(
+        source={'mtype': pre_mtype},
+        target={'mtype': post_mtype},
+        properties=['@source_node', '@target_node'] + list(struct_object.property_names)
+    )
+    
+    from connectome_manipulator.connectome_manipulation.manipulation.conn_correlation import\
+        _rewire_based_on_rcorr
+    rcorr = pd.read_feather(response_correlation).set_index(
+        ['@source_node', '@target_node'])
+    n_appositions = rcorr['n_appositions']
+    rcorr = rcorr['r']
+    delay_model = {
+        "model": "LinDelayModel",
+        "delay_mean_coeff_a": 0.1, # base delay for release of transmitter
+        "delay_mean_coeff_b": 1/300, # delay per um3 axon
+        "delay_std": 0,
+        "delay_min": 0.1
+        # TODO: get these from the recipe
+        # TODO: can we give LinDelayModel better names?
+    }
+    new_edges = _rewire_based_on_rcorr(
+        prev_edges, rcorr, n_appositions, delay_model, struct_edges)
+    new_edges.to_parquet(output)
+
+
+class RewireBasedOnRCorr(luigi.Task):
+
+    circuit_config_path = luigi.Parameter()
+    struct_config_path = luigi.Parameter()
+    response_correlation = luigi.Parameter()
+    output_path = luigi.Parameter()
+    pathways = luigi.ListParameter(default=[])
+    account = luigi.Parameter(default='proj148')
+    edge_pop = luigi.Parameter(default="V1_neurons__V1_neurons__chemical_synapse") # TODO: shouldn't be necessary
+
+    def _rcorr_for_pathway(self, pathway):
+        pre, post = pathway
+        return Path(self.response_correlation).parent / f"{pre}-{post}-corr.feather"
+    
+    def requires(self):
+        if len(self.pathways) == 0:
+            mtypes = all_mtypes(self.circuit_config_path)
+            pathways = [(pre_mt, post_mt) for pre_mt in mtypes for post_mt in mtypes]
+        else:
+            pathways = self.pathways
+
+        return (
+            self.clone(
+                RewirePathway,
+                response_correlation=self._rcorr_for_pathway(pathway),
+                pre_mtype=pathway[0],
+                post_mtype=pathway[1])
+            for pathway in pathways)
+
+    def output(self):
+        return Path(self.output_path) / 'edges.h5', Path(self.output_path) / 'circuit_config.json'
+    
+    def run(self):
+        edges = bp.Circuit(self.circuit_config_path).edges[self.edge_pop]
+        from connectome_manipulator.connnectome_manipulation.converters import parquet_to_sonata
+        out_edges, out_config = self.output()
+        nodes = (_nodes_to_series(edges.source), _nodes_to_series(edges.target))
+        parquet_to_sonata(
+            Path(self.output_path) / 'parquet',
+            out_edges,
+            nodes,
+            'hh',
+            keep_parquet=True,
+            population_name=self.edge_pop
+        )
+        config = json.loads(Path(self.circuit_config_path).read_text())
+        config['networks']['edges'][0]['edges_file'] = str(out_edges)
+        config['manifest']['$BASE_DIR'] = Path(self.circuit_config_path).parent
+        out_config.write_text(json.dumps(config, indent=4))
+
+    def complete(self):
+        return all(o.exists() for o in self.output())
+
+
+def _nodes_to_series(nodes):
+    return pd.Series(nodes.ids(), name=nodes.population_name)
+
+
+"""
 class RewireBasedOnRCorr(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
@@ -166,7 +300,7 @@ class RewireBasedOnRCorr(luigi.Task):
         cmd = [
             "srun",
             f"--account={self.account}",
-            "--time=3:00:00",
+            "--time=8:00:00",
             "--mem=0",
             "--nodes=5",
             "--partition=prod",
@@ -176,7 +310,7 @@ class RewireBasedOnRCorr(luigi.Task):
             "manipulate-connectome",
             # TODO: fix to use set probabilities
             "--parallel",
-            "--splits", "72",
+            "--splits", "2",
             "--convert-to-sonata",
             str(config),
             "--output-dir", str(self.output_path)]
@@ -200,7 +334,7 @@ class RewireBasedOnRCorr(luigi.Task):
 
     def complete(self):
         return self.output().exists()
-
+"""
 
 # TODO: general-purpose histogram plotter
 def _plot_pathway_histograms(x, y, hue):
