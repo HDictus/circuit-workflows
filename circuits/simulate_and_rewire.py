@@ -62,10 +62,12 @@ class _RunNaturalImagesSimulation(luigi.Task):
             "NaturalImages",
             "--config=workflows/simulations.cfg",
             f"circuit-config-path={self.circuit_config_path}",
-            f"stimulus_path={self.stim_path}"
+            f"FindDetailedCircuit-circuit-config-path={self.circuit_config_path}",
+            f"stimulus-path={self.stim_path}",
             f"sim-path={self.sim_path}"]
         print("running command:", *cmd)
         subprocess.run(" ".join(cmd), shell=True, check=True)
+        
 
 
     @property
@@ -81,6 +83,7 @@ class _RunNaturalImagesSimulation(luigi.Task):
 
     def complete(self):
         return all(Path(str(o) + ".SUCCESS").exists() for o in self.output())
+
 
 class CreateNaturalImagesAnalyzerConfig(luigi.Task):
 

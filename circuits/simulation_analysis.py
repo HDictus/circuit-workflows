@@ -183,6 +183,6 @@ def synapses_per_connection(df):
 def pathway_edges(obj, circuit):
     return circuit.edges[EDGE_POP].pathway_edges(
             source=obj.pre_mtype,
-            target=obj.post_mype,
+            target=obj.post_mtype,
             properties=['@source_node', '@target_node']
     )
