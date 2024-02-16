@@ -16,7 +16,9 @@ class _SimAnalyzerTask(luigi.Task):
 
     @property
     def cache_path(self):
-        return Path(self.analyzer_config_path).parent / 'cache'
+        cache = Path(self.analyzer_config_path).parent / 'cache'
+        cache.mkdir(exist_ok=True)
+        return cache
 
     def _load_analyzer(self):
         path = Path(self.analyzer_config_path)
@@ -93,8 +95,8 @@ class CenteredFiringRates(_SimAnalyzerTask):
     """
 
     def run(self):
-        analyzer = self._load_analyzer()
-        rates_df = analyzer.spikes.features.by_gid.df.reset_index()
+        with self._load_analyzer() as analyzer:
+            rates_df = analyzer.spikes.features.by_gid.df.reset_index()
         sorted = rates_df.set_index(
             ['gid', 'simulation_id', 'window']
         )['mean_firing_rates_per_second'].sort_index()
@@ -173,6 +175,55 @@ class CalculatePathwayCorrelation(_SimAnalyzerTask):
 
     def output(self):
         return self.cache_path / f"{self.pre_mtype}-{self.post_mtype}-corr.feather"
+
+
+# TODO: I should port these to analysis-neuro and call them here
+class RasterPlot(_SimAnalyzerTask):
+
+    def output(self):
+        return Path(self.analyzer_config_path).parent.parent / 'vizualization' / 'raster.png'
+    
+    def complete(self):
+        return self.output().exists()
+
+    def run(self):
+        self.output().parent.mkdir(exist_ok=True)
+        import matplotlib.pyplot as plt
+        with self._load_analyzer() as analyzer:
+            spikes = analyzer.spikes.repo.report.df
+        fig, a = plt.subplots(figsize=(40, 20))
+        plt.scatter(spikes['time'], spikes['gid'], marker='.', s=1, alpha=0.5)
+        plt.xlabel('t (ms')
+        plt.savefig(self.output())
+
+
+class SampledPSTH(_SimAnalyzerTask):
+
+    sample_size = luigi.IntParameter(default=10)
+    
+    def output(self):
+        return Path(self.analyzer_config_path).parent.parent / 'vizualization' / 'sampled_PSTH.png'
+
+    def complete(self):
+        return self.output().exists()
+
+    def run(self):
+        # TODO: several duplicate lines
+        self.output().parent.mkdir(exist_ok=True)
+        import matplotlib.pyplot as plt
+        sample_size = self.sample_size
+        with self._load_analyzer() as analyzer:
+            spikes = analyzer.spikes.repo.report.df
+        fig, axes = plt.subplots(sample_size, figsize=(10, 20), sharex=True)
+        sampled_gids = np.random.choice(spikes['gid'].unique(), size=sample_size)
+        binsize = 200
+        bins=np.arange(0, spikes['time'].max(), binsize)
+        for gid, ax in zip(sampled_gids, axes):
+            ax.set_title(f'{gid}')
+            
+            ax.hist(spikes.etl.q({'gid': gid})['time'], bins=bins)
+        plt.xlabel('t (ms')
+        plt.savefig(self.output())        
 
 
 def synapses_per_connection(df):

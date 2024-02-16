@@ -2,7 +2,10 @@ import luigi
 from importlib import resources
 from pathlib import Path
 from circuits.simulation_analysis import synapses_per_connection, pathway_edges, all_mtypes
+from connectome_manipulator.connectome_manipulation.manipulation.conn_correlation import\
+    _rewire_based_on_rcorr
 import subprocess
+from multiprocessing import Pool
 import json
 from tqdm.contrib.itertools import product
 import tqdm as tqdm
@@ -246,9 +249,17 @@ DELAY_MODEL = {
 }
 
 
-def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output, response_correlation):
-    from connectome_manipulator.connectome_manipulation.manipulation.conn_correlation import\
-        _rewire_based_on_rcorr
+def _group_source(edges_table, rcorr, struct_table, pid=0):
+    tot = len(edges_table['source_mtype'].unique())
+    for source_mtype, prev_edges in tqdm.tqdm(edges_table.groupby('source_mtype'), total=tot, position=pid):
+        pathway_struct = struct_table[struct_table['source_mtype'] == source_mtype]
+        pathway_rcorr = rcorr[rcorr['source_mtype'] == source_mtype]
+        yield prev_edges, pathway_rcorr['r'], pathway_rcorr['n_appositions'], DELAY_MODEL, pathway_struct
+
+def _rewire_rcorr_multi(args):
+    return _rewire_based_on_rcorr(*args)
+
+def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output, response_correlation, parallel=False, pid=0):
 
     edges = bp.Circuit(circuit_config).edges[edge_pop]
     tgt_nodes = edges.source.ids({'mtype': post_mtype})
@@ -259,42 +270,22 @@ def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output,
     edges_table['source_mtype'] = mtypes[edges_table['@source_node']].values
     struct_table['source_mtype'] = mtypes[struct_table['@source_node']].values
 
-    # rcorr = pd.read_feather(response_correlation)
-    # assert pd.api.types.is_integer_dtype(rcorr['@source_node'])
-    # assert pd.api.types.is_integer_dtype(rcorr['@target_node'])
-    # rcorr['source_mtype'] = mtypes[rcorr['@source_node']].values
-    # rcorr = rcorr.set_index(['@source_node', '@target_node']).sort_index()
+    rcorr = pd.read_feather(response_correlation)
+    assert pd.api.types.is_integer_dtype(rcorr['@source_node'])
+    assert pd.api.types.is_integer_dtype(rcorr['@target_node'])
+    rcorr['source_mtype'] = mtypes[rcorr['@source_node']].values
+    rcorr = rcorr.set_index(['@source_node', '@target_node']).sort_index()
+    rcorr_grp = rcorr.groupby('source_mtype')
     tot = len(edges_table['source_mtype'].unique())
-    aff_edges = []
-    
-    for source_mtype, prev_edges in tqdm.tqdm(edges_table.groupby('source_mtype'), total=tot):
-        if len(prev_edges) == 0:
-            continue
+    args = _group_source(edges_table, rcorr, struct_table, pid=pid)
+    if not parallel:
+        aff_edges = [_rewire_based_on_rcorr(*a) for a in args]
+    else:
+        pool = Pool()
+        aff_edges = pool.map(_rewire_rcorr_multi, args)
 
-        pathway_struct = struct_table[struct_table['source_mtype'] == source_mtype]
-        #pathway_rcorr = rcorr[rcorr['source_mtype'] == source_mtype]
-        pathway_rcorr = pd.read_feather(
-            Path(response_correlation)
-            .parent / f"{source_mtype}-{post_mtype}-corr.feather").set_index(
-                ['@source_node', '@target_node']
-        )
-        pathway_nappo = pd.read_feather(
-            Path(response_correlation)
-            .parent / f"{source_mtype}-{post_mtype}-struct.feather").set_index(
-                ['@source_node', '@target_node']
-        )
-        assert np.allclose(pathway_nappo['nsyn'].sort_index(), pathway_rcorr['n_appositions'].sort_index())
-
-        new_edges = _rewire_based_on_rcorr(
-            prev_edges,
-            pathway_rcorr['r'],
-            pathway_rcorr['n_appositions'],
-            DELAY_MODEL,
-            pathway_struct
-        )
-        aff_edges.append(new_edges)
     pd.concat(aff_edges).reset_index().to_parquet(output)
-    
+
 
 def allproperties(edges):
     return list(edges.property_names) + ['@source_node', '@target_node']
@@ -309,12 +300,13 @@ class RewireToMtype(luigi.Task):
     post_mtype = luigi.Parameter()
     account = luigi.Parameter(default='proj148')
     edge_pop = luigi.Parameter(default="V1_neurons__V1_neurons__chemical_synapse") # TODO: shouldn't be necessary
+    pid = luigi.IntParameter(default=0)
 
 
     def run(self):
         script = Path(__file__).parent / 'scripts' / 'run_pathway_rewiring.py'
         subprocess.run([
-            f'srun --account=proj148 --mem=0 --time=4:00:00 --pty python {script} ' +
+            f'srun --account=proj148 --mem=0 --time=4:00:00 python {script} ' +
             f'{self.circuit_config_path} {self.struct_config_path} {self.post_mtype} {self.edge_pop} {self.output()} {self.response_correlation}'
             ],
                        shell=True,
@@ -351,8 +343,9 @@ class RewireBasedOnRCorr(luigi.Task):
         return (
             self.clone(
                 RewireToMtype,
+                pid=pid,
                 post_mtype=post)
-            for post, pre in pathways.groupby('post')['pre']
+            for pid, (post, pre) in enumerate(pathways.groupby('post')['pre'])
         )
 
     def output(self):
