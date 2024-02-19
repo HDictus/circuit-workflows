@@ -276,8 +276,11 @@ def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output,
     assert all(np.isin(edges_table['@target_node'], tgt_nodes))
     assert all(np.isin(struct_table['@target_node'], tgt_nodes))
     mtypes = edges.source.get(properties=['mtype'])['mtype']
-    assert all(mtypes[edges_table['@target_node'].values] == post_mtype)
-    assert all(mtypes[struct_table['@target_node'].values] == post_mtype)
+    try:
+        assert all(mtypes[edges_table['@target_node'].values] == post_mtype)
+        assert all(mtypes[struct_table['@target_node'].values] == post_mtype)
+    except ValueError:
+        import pdb; pdb.set_trace()
     edges_table['source_mtype'] = mtypes[edges_table['@source_node']].values
     struct_table['source_mtype'] = mtypes[struct_table['@source_node']].values
 
@@ -287,7 +290,7 @@ def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output,
     else:
         pool = Pool()
         aff_edges = pool.map(_rewire_pathway_multi, args)
-
+    print("Finished rewiring: concatenate and save")
     pd.concat(aff_edges).reset_index().to_parquet(output)
 
 
@@ -310,12 +313,13 @@ class RewireToMtype(luigi.Task):
     def run(self):
         script = Path(__file__).parent / 'scripts' / 'run_pathway_rewiring.py'
         self.output().parent.mkdir(exist_ok=True)
-        subprocess.run([
-            f'srun --account=proj148 --mem=0 --time=1:00:00 python {script} ' +
-            f'{self.circuit_config_path} {self.struct_config_path} {self.post_mtype} {self.edge_pop} {self.output()} {self.normalized_rates}'
-            ],
-                       shell=True,
-                       check=True)
+        cmd = (f'srun --account=proj148 --mem=0 --time=1:00:00 python {script} ' +
+               f'{self.circuit_config_path} {self.struct_config_path} {self.post_mtype} {self.edge_pop} {self.output()} {self.normalized_rates}')
+        print("running: ", cmd)
+        subprocess.run(
+            [cmd],
+            shell=True,
+            check=True)
 
     def output(self):
         return Path(self.output_path / "parquet") / f'to-{self.post_mtype}.parquet'
