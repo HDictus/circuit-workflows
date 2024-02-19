@@ -32,58 +32,9 @@ NODE_POP = 'V1_neurons' # LMAO, necessary until we update to support new bluepy
 EDGE_POP = 'V1_neurons__V1_neurons__chemical_synapse'
 
 
-class CalculateResponseCorrelation(_SimAnalyzerTask):
-
-    def run(self):
-        analyzer = self._load_analyzer()
-        features = analyzer.spikes.features.by_gid.df.reset_index()
-        firing_rate_table = features.pivot_table(
-            index=['simulation_id', 'window'],
-            columns='gid',
-            values='mean_firing_rates_per_second')
-        correlation = NaNCorrMp.calculate(firing_rate_table, n_jobs=72)
-        correlation.to_feather(self.output)
-
-    def output(self):
-        return self.cache_path / 'response-correlation.feather'
-
-
-    def complete(self):
-        return self.output().exists()
-
 def all_mtypes(path):
     mtypes = bp.Circuit(path).nodes[NODE_POP].get(properties=['mtype'])
     return mtypes['mtype'].unique()
-
-
-
-class CalculateViableCorrelation(_SimAnalyzerTask):
-
-    analyzer_config_path = luigi.Parameter()
-    circuit_config_path = luigi.Parameter()
-    struct_config_path = luigi.Parameter()
-
-    def requires(self):
-        mtypes = all_mtypes(self.circuit_config_path)
-        required = []
-        for pre_mtype, post_mtype in itertools.product(mtypes, mtypes):
-            required.append(self.clone(CalculatePathwayCorrelation,
-                                       pre_mtype=pre_mtype,
-                                       post_mtype=post_mtype))
-        return required
-
-    def run(self):
-        all = pd.concat([
-            pd.read_feather(req.output())
-            for req in tqdm(self.requires())
-        ])
-        all.reset_index().to_feather(self.output())
-
-    def output(self):
-        return self.cache_path / 'response-correlation.feather'
-
-    def complete(self):
-        return self.output().exists()
 
 
 class NormalizedRates(_SimAnalyzerTask):
@@ -111,69 +62,6 @@ class NormalizedRates(_SimAnalyzerTask):
 
     def output(self):
         return self.cache_path / 'normalized-rates.feather'
-
-
-class ViablePathwayConnections(_SimAnalyzerTask):
-    circuit_config_path = luigi.Parameter()
-    struct_config_path = luigi.Parameter()
-    pre_mtype = luigi.Parameter()
-    post_mtype = luigi.Parameter()
-
-    def _select_viable_pairs(self, circuit, struct):
-        functional = pathway_edges(self, circuit)
-        min_nsyn = synapses_per_connection(functional).min()
-        structural_connections = synapses_per_connection(
-            pathway_edges(self, struct)
-        )
-        viable_connections = structural_connections[structural_connections >= min_nsyn]
-        return viable_connections
-
-    def run(self):
-        circuit = bp.Circuit(self.circuit_config_path)
-        struct = bp.Circuit(self.struct_config_path)
-        viable = self._select_viable_pairs(circuit, struct)
-        viable.reset_index().to_feather(self.output())
-
-    def output(self):
-        return self.cache_path / f"{self.pre_mtype}-{self.post_mtype}-struct.feather"
-
-
-class CalculatePathwayCorrelation(_SimAnalyzerTask):
-
-    analyzer_config_path = luigi.Parameter()
-    circuit_config_path = luigi.Parameter()
-    struct_config_path = luigi.Parameter()
-    pre_mtype = luigi.Parameter()
-    post_mtype = luigi.Parameter()
-
-    def requires(self):
-        return self.clone(CenteredFiringRates), self.clone(ViablePathwayConnections)
-
-    def _load_viable_connections(self):
-        return pd.read_feather(self.requires()[1].output()).set_index(['@source_node', '@target_node'])['nsyn']
-
-    def _load_processed_activity(self):
-        centered, std = self.requires()[0].output()
-        centered_df, std_df = pd.read_feather(centered), pd.read_feather(std)
-        return centered_df.set_index(['gid', 'simulation_id', 'window'])['rate'], std_df.set_index('gid')['std']
-
-    def run(self):
-        viable_connections = self._load_viable_connections()
-        response, std = self._load_processed_activity()
-
-        # TODO: this can definitely be batch-processed
-        pearson_correlation = []
-        for pre, post in tqdm(viable_connections.index):
-            cov = np.mean(response.loc[pre] * response.loc[post])
-            pearson_correlation.append(cov / (std.loc[post] * std.loc[pre]))
-
-        rcorr = pd.DataFrame({'r': pearson_correlation,
-                              'n_appositions': viable_connections},
-                             index=viable_connections.index)
-        rcorr.reset_index().to_feather(self.output())
-
-    def output(self):
-        return self.cache_path / f"{self.pre_mtype}-{self.post_mtype}-corr.feather"
 
 
 # TODO: I should port these to analysis-neuro and call them here
