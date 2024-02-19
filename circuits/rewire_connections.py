@@ -313,7 +313,7 @@ class RewireToMtype(luigi.Task):
     def run(self):
         script = Path(__file__).parent / 'scripts' / 'run_pathway_rewiring.py'
         self.output().parent.mkdir(exist_ok=True)
-        cmd = (f'srun --account=proj148 --mem=0 --time=1:00:00 python {script} ' +
+        cmd = (f'srun --account=proj148 --mem=0 --time=8:00:00 --exclusive --partition=prod python {script} ' +
                f'{self.circuit_config_path} {self.struct_config_path} {self.post_mtype} {self.edge_pop} {self.output()} {self.normalized_rates}')
         print("running: ", cmd)
         subprocess.run(
