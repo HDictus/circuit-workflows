@@ -176,13 +176,13 @@ class AnalyzeNaturalImages(luigi.WrapperTask):
             for analysis in [
                     simulation_analysis.RasterPlot,
                     simulation_analysis.SampledPSTH,
-                    simulation_analysis.CalculateViableCorrelation,]
+                    simulation_analysis.NormalizedRates]
             )
 
     def output(self):
         req = self.requires()[0]
         return self.clone(
-            simulation_analysis.CalculateViableCorrelation,
+            simulation_analysis.NormalizedRates,
             analyzer_config_path=req.output()).output()
 
     
@@ -204,7 +204,7 @@ class RewireNaturalImages(luigi.WrapperTask):
         self.output().mkdir(exist_ok=True)
         return req, self.clone(
             rewire_connections.ValidateRcorrRewiring,
-            response_correlation=req.output(),
+            normalized_rates=req.output(),
             output_path=self.output())
     
     def output(self):

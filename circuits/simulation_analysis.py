@@ -86,7 +86,7 @@ class CalculateViableCorrelation(_SimAnalyzerTask):
         return self.output().exists()
 
 
-class CenteredFiringRates(_SimAnalyzerTask):
+class NormalizedRates(_SimAnalyzerTask):
     """Write the firing rates centered on 0 and standard deviation of firing rates.
 
     In order to efficiently calculate response correlation we need to center the
@@ -103,15 +103,14 @@ class CenteredFiringRates(_SimAnalyzerTask):
         mean = sorted.groupby('gid').mean()
         std = sorted.groupby('gid').std()
         centered = sorted - mean
-        centered_path, std_path = self.output()
-        pd.DataFrame({'rate': centered}).reset_index().to_feather(centered_path)
-        pd.DataFrame({'std': std}).reset_index().to_feather(std_path)
+        normalized = (centered / std)
+        pd.DataFrame({'rate': normalized}).reset_index().to_feather(self.output())
 
     def complete(self):
-        return all(o.exists() for o in self.output())
+        return self.output().exists()
 
     def output(self):
-        return self.cache_path / 'centered-rates.feather', self.cache_path / 'std-rates.feather'
+        return self.cache_path / 'normalized-rates.feather'
 
 
 class ViablePathwayConnections(_SimAnalyzerTask):

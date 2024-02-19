@@ -3,7 +3,7 @@ from importlib import resources
 from pathlib import Path
 from circuits.simulation_analysis import synapses_per_connection, pathway_edges, all_mtypes
 from connectome_manipulator.connectome_manipulation.manipulation.conn_correlation import\
-    _rewire_based_on_rcorr
+    _rewire_based_on_rcorr, _determine_structurally_viable, _calculate_response_correlation, _load_activity
 import subprocess
 from multiprocessing import Pool
 import json
@@ -249,40 +249,44 @@ DELAY_MODEL = {
 }
 
 
-def _group_source(edges_table, rcorr, struct_table, pid=0):
+def _group_source(edges_table, normalized_rates, struct_table, pid=0):
     tot = len(edges_table['source_mtype'].unique())
+    activity = _load_activity(normalized_rates)
     for source_mtype, prev_edges in tqdm.tqdm(edges_table.groupby('source_mtype'), total=tot, position=pid):
-        pathway_struct = struct_table[struct_table['source_mtype'] == source_mtype]
-        pathway_rcorr = rcorr[rcorr['source_mtype'] == source_mtype]
-        yield prev_edges, pathway_rcorr['r'], pathway_rcorr['n_appositions'], DELAY_MODEL, pathway_struct
+        pathway_struct = struct_table.etl.q({'source_mtype': source_mtype})
+        if len(prev_edges) > 0:
+            yield activity, prev_edges, pathway_struct, DELAY_MODEL
 
-def _rewire_rcorr_multi(args):
-    return _rewire_based_on_rcorr(*args)
+def _rewire_pathway(activity, prev_edges, struct_edges, delay_model):
+    n_appositions = _determine_structurally_viable(struct_edges, prev_edges)
+    rcorr = _calculate_response_correlation(activity, n_appositions.index)
+    return _rewire_based_on_rcorr(
+        prev_edges, rcorr, n_appositions, delay_model, struct_edges)
+        
+def _rewire_pathway_multi(args):
+    return _rewire_pathway(*args)
 
-def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output, response_correlation, parallel=False, pid=0):
+def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output, normalized_rates, parallel=False, pid=0):
 
     edges = bp.Circuit(circuit_config).edges[edge_pop]
     tgt_nodes = edges.source.ids({'mtype': post_mtype})
     struct = bp.Circuit(struct_config).edges[edge_pop]
     edges_table = edges.afferent_edges(tgt_nodes, properties=allproperties(edges))
     struct_table = struct.afferent_edges(tgt_nodes, properties=allproperties(struct))
+    assert all(np.isin(edges_table['@target_node'], tgt_nodes))
+    assert all(np.isin(struct_table['@target_node'], tgt_nodes))
     mtypes = edges.source.get(properties=['mtype'])['mtype']
+    assert all(mtypes[edges_table['@target_node']] == post_mtype)
+    assert all(mtypes[struct_table['@target_node']] == post_mtype)
     edges_table['source_mtype'] = mtypes[edges_table['@source_node']].values
     struct_table['source_mtype'] = mtypes[struct_table['@source_node']].values
 
-    rcorr = pd.read_feather(response_correlation)
-    assert pd.api.types.is_integer_dtype(rcorr['@source_node'])
-    assert pd.api.types.is_integer_dtype(rcorr['@target_node'])
-    rcorr['source_mtype'] = mtypes[rcorr['@source_node']].values
-    rcorr = rcorr.set_index(['@source_node', '@target_node']).sort_index()
-    rcorr_grp = rcorr.groupby('source_mtype')
-    tot = len(edges_table['source_mtype'].unique())
-    args = _group_source(edges_table, rcorr, struct_table, pid=pid)
+    args = _group_source(edges_table, normalized_rates, struct_table, pid=pid)
     if not parallel:
-        aff_edges = [_rewire_based_on_rcorr(*a) for a in args]
+        aff_edges = [_rewire_pathway(*a) for a in args]
     else:
         pool = Pool()
-        aff_edges = pool.map(_rewire_rcorr_multi, args)
+        aff_edges = pool.map(_rewire_pathway_multi, args)
 
     pd.concat(aff_edges).reset_index().to_parquet(output)
 
@@ -295,7 +299,7 @@ class RewireToMtype(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    response_correlation = luigi.Parameter()
+    normalized_rates = luigi.Parameter()
     output_path = luigi.Parameter()
     post_mtype = luigi.Parameter()
     account = luigi.Parameter(default='proj148')
@@ -307,7 +311,7 @@ class RewireToMtype(luigi.Task):
         script = Path(__file__).parent / 'scripts' / 'run_pathway_rewiring.py'
         subprocess.run([
             f'srun --account=proj148 --mem=0 --time=4:00:00 python {script} ' +
-            f'{self.circuit_config_path} {self.struct_config_path} {self.post_mtype} {self.edge_pop} {self.output()} {self.response_correlation}'
+            f'{self.circuit_config_path} {self.struct_config_path} {self.post_mtype} {self.edge_pop} {self.output()} {self.normalized_rates}'
             ],
                        shell=True,
                        check=True)
@@ -323,15 +327,11 @@ class RewireBasedOnRCorr(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    response_correlation = luigi.Parameter()
+    normalized_rates = luigi.Parameter()
     output_path = luigi.Parameter()
     pathways = luigi.ListParameter(default=[])
     account = luigi.Parameter(default='proj148')
     edge_pop = luigi.Parameter(default="V1_neurons__V1_neurons__chemical_synapse") # TODO: shouldn't be necessary
-
-    def _rcorr_for_pathway(self, pathway):
-        pre, post = pathway
-        return Path(self.response_correlation).parent / f"{pre}-{post}-corr.feather"
     
     def requires(self):
         if len(self.pathways) == 0:
@@ -454,7 +454,7 @@ class VerifyRewiredNsyn(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    response_correlation = luigi.Parameter()
+    normalized_rates = luigi.Parameter()
     output_path = luigi.Parameter()
     pathways = luigi.ListParameter([])
     account=luigi.Parameter(default='proj148')
@@ -483,7 +483,7 @@ class VerifyRewiredConn(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    response_correlation = luigi.Parameter()
+    normalized_rates = luigi.Parameter()
     output_path = luigi.Parameter()
     pathways = luigi.ListParameter([])
     account=luigi.Parameter(default='proj148')
@@ -512,7 +512,8 @@ class VerifyRewiredGsyn(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    response_correlation = luigi.Parameter()
+    # TODO: what was the pattern to deal with this again?
+    normalized_rates = luigi.Parameter()
     output_path = luigi.Parameter()
     pathways = luigi.ListParameter(default=[])
     account=luigi.Parameter(default='proj148')
@@ -527,7 +528,7 @@ class VerifyRewired(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    response_correlation = luigi.Parameter()
+    normalized_rates = luigi.Parameter()
     output_path = luigi.Parameter()
     pathways = luigi.ListParameter(default=[])
     account=luigi.Parameter(default='proj148')
@@ -541,7 +542,7 @@ class ValidateRcorrRewiring(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    response_correlation = luigi.Parameter()
+    normalized_rates = luigi.Parameter()
     output_path = luigi.Parameter()
     pathways = luigi.ListParameter(default=[])
     account=luigi.Parameter(default='proj148')
