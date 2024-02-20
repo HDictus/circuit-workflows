@@ -2,6 +2,7 @@ import luigi
 from importlib import resources
 from pathlib import Path
 from circuits.simulation_analysis import synapses_per_connection, pathway_edges, all_mtypes
+import circuits.simulation_analysis as analyze
 from connectome_manipulator.connectome_manipulation.manipulation.conn_correlation import\
     _rewire_based_on_rcorr, _determine_structurally_viable, _calculate_response_correlation, _load_activity
 import subprocess
@@ -174,8 +175,8 @@ def _plot_pathway_histograms(x, y, hue):
     for pathway in np.unique(x):
         in_pathway = x == pathway
         fig = plt.figure()
-        for hue in np.unique(hue[in_pathway]):
-            fig.hist(y[in_pathway])
+        for huething in np.unique(hue[in_pathway]):
+            plt.hist(y[in_pathway], label=str(huething))
         figs[str(pathway)] = fig
         plt.title(str(pathway))
 
