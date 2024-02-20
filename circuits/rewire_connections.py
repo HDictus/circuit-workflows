@@ -176,7 +176,9 @@ def _plot_pathway_histograms(x, y, hue):
         in_pathway = x == pathway
         fig = plt.figure()
         for huething in np.unique(hue[in_pathway]):
-            plt.hist(y[in_pathway], label=str(huething))
+            finite = y[in_pathway]
+            finite = finite[np.isfinite(finite)]
+            plt.hist(finite, label=str(huething))
         figs[str(pathway)] = fig
         plt.title(str(pathway))
 
@@ -210,8 +212,9 @@ class VerifyRewiredNsyn(luigi.Task):
             observations=pd.DataFrame([{
                 **_pathway_parameters(pathway)
             } for pathway in _default_pathways(self)]),
-            plotter=_plot_pathway_histograms,
-            stats=ana.stats.mann_whitney_u
+            plotter=ana.plots.crossplot,
+            stats=ana.stats.mann_whitney_u,
+            verdict=ana.stats.PooledPValueThreshold(0.05)
         )
         input_model = bluebrain_models.BBPCircuit(self.circuit_config_path, label='before')
         # TODO: self.input()?
@@ -253,7 +256,8 @@ class VerifyRewiredConn(luigi.Task):
                 **_pathway_parameters(pathway)
             } for pathway in _default_pathways(self)]),
             plotter=ana.plots.crossplot,
-            stats=ana.stats.binom_test
+            stats=ana.stats.binom_test,
+            verdict=ana.stats.PooledPValueThreshold(0.05)
         )
         # TODO: the caching of bbpcircuit would mke it more efficient to run all the verificatons in th same task
         # TODO: maybe we can do some sort of on-disk caching that can then be reused?

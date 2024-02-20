@@ -3,6 +3,8 @@ import subprocess
 import luigi
 from circuits import simulation_analysis, rewire_connections
 import vision_analyses
+import vision_analyses.stimuli.natural_images
+import vision_analyses.stimulus_io
 import json
 
 
