@@ -46,20 +46,29 @@ def _rewire_pathway(activity, prev_edges, struct_edges, delay_model):
 def _rewire_pathway_multi(args):
     return _rewire_pathway(*args)
 
-def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output, normalized_rates, parallel=True, pid=0):
 
+def _empty(output_path):
+    return output_path.parent / (output_path.name + '.empty')
+
+
+def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output: Path, normalized_rates, parallel=True, pid=0):
+    print("starting")
     edges = bp.Circuit(circuit_config).edges[edge_pop]
-    tgt_nodes = edges.source.ids({'mtype': post_mtype})
     struct = bp.Circuit(struct_config).edges[edge_pop]
+    tgt_nodes = edges.source.ids({'mtype': post_mtype})
     edges_table = edges.afferent_edges(tgt_nodes, properties=allproperties(edges))
+    if len(edges_table) == 0:
+        _empty(output).touch()
+        return
     struct_table = struct.afferent_edges(tgt_nodes, properties=allproperties(struct))
+    print("restricted")
     assert all(np.isin(edges_table['@target_node'], tgt_nodes))
     assert all(np.isin(struct_table['@target_node'], tgt_nodes))
     mtypes = edges.source.get(properties=['mtype'])['mtype']
 
     edges_table['source_mtype'] = mtypes[edges_table['@source_node']].values
     struct_table['source_mtype'] = mtypes[struct_table['@source_node']].values
-
+    print("grouping")
     args = _group_source(edges_table, normalized_rates, struct_table, pid=pid)
     if not parallel:
         aff_edges = [_rewire_pathway(*a) for a in args]
@@ -67,11 +76,13 @@ def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output,
         pool = Pool()
         aff_edges = pool.map(_rewire_pathway_multi, args)
     print("Finished rewiring: concatenate and save")
-    pd.concat(aff_edges).reset_index().to_parquet(output)
+    pd.concat(aff_edges).reset_index().drop(columns='source_mtype').rename(columns={
+        '@source_node': 'source_node_id',
+        '@target_node': 'target_node_id'}).to_parquet(output)
 
 
 def allproperties(edges):
-    return list(edges.property_names) + ['@source_node', '@target_node']
+    return list(edges.property_names)
 
 
 class RewireToMtype(luigi.Task):
@@ -101,7 +112,7 @@ class RewireToMtype(luigi.Task):
         return Path(self.output_path / "parquet") / f'to-{self.post_mtype}.parquet'
         
     def complete(self):
-        return self.output().exists()
+        return self.output().exists() or _empty(self.output()).exists()
             
 
 class RewireBasedOnRCorr(luigi.Task):
@@ -115,11 +126,7 @@ class RewireBasedOnRCorr(luigi.Task):
     edge_pop = luigi.Parameter(default="V1_neurons__V1_neurons__chemical_synapse") # TODO: shouldn't be necessary
     
     def requires(self):
-        if len(self.pathways) == 0:
-            mtypes = all_mtypes(self.circuit_config_path)
-            pathways = [(pre_mt, post_mt) for pre_mt in mtypes for post_mt in mtypes]
-        else:
-            pathways = self.pathways
+        pathways = _default_pathways(self)
         pathways = pd.DataFrame(pathways, columns=['pre', 'post'])
         return (
             self.clone(
@@ -134,7 +141,7 @@ class RewireBasedOnRCorr(luigi.Task):
     
     def run(self):
         edges = bp.Circuit(self.circuit_config_path).edges[self.edge_pop]
-        # from connectome_manipulator.connnectome_manipulation.converters import parquet_to_sonata
+        from connectome_manipulator.connectome_manipulation.converters import parquet_to_sonata
         out_edges, out_config = self.output()
         nodes = (_nodes_to_series(edges.source), _nodes_to_series(edges.target))
         parquet_to_sonata(
@@ -147,7 +154,9 @@ class RewireBasedOnRCorr(luigi.Task):
         )
         config = json.loads(Path(self.circuit_config_path).read_text())
         config['networks']['edges'][0]['edges_file'] = str(out_edges)
-        config['manifest']['$BASE_DIR'] = Path(self.circuit_config_path).parent
+        prev_base = Path(config['manifest']['$BASE_DIR'])
+        new_base = Path(self.circuit_config_path).parent / prev_base
+        config['manifest']['$BASE_DIR'] = str(new_base.resolve())
         out_config.write_text(json.dumps(config, indent=4))
 
     def complete(self):
@@ -155,7 +164,7 @@ class RewireBasedOnRCorr(luigi.Task):
 
 
 def _nodes_to_series(nodes):
-    return pd.Series(nodes.ids(), name=nodes.population_name)
+    return pd.Series(nodes.ids(), name=nodes.name)
 
 
 # TODO: general-purpose histogram plotter
@@ -175,6 +184,13 @@ def _plot_pathway_histograms(x, y, hue):
     return figs
 
 
+def _pathway_parameters(pathway):
+    pre, post = pathway
+    return {ana.terms.COLUMN_RADIUS: 100,
+            ana.terms.PRESYNAPTIC + ana.terms.MTYPE: pre,
+            ana.terms.POSTSYNAPTIC + ana.terms.MTYPE: post}
+
+
 class VerifyRewiredNsyn(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
@@ -191,17 +207,30 @@ class VerifyRewiredNsyn(luigi.Task):
         synconn_comparator = ana.Analysis(
             measurement=ana.terms.SYNAPSES_PER_CONNECTION,
             observations=pd.DataFrame([{
-                **self._pathway_parameters(pathway)
-            } for pathway in self.pathways]),
+                **_pathway_parameters(pathway)
+            } for pathway in _default_pathways(self)]),
             plotter=_plot_pathway_histograms,
             stats=ana.stats.mann_whitney_u
         )
-        input_model = bluebrain_models.BBPCircuit(self.circuit_config_path)
+        input_model = bluebrain_models.BBPCircuit(self.circuit_config_path, label='before')
         # TODO: self.input()?
-        output_model = bluebrain_models.BBPCircuit(self.output_path / "circuit_config.json")
+        output_model = bluebrain_models.BBPCircuit(self.output_path / "circuit_config.json", label='after')
 
-        results = synconn_comparator(input_model, output_model)
-        io.save_result(results, self.output_path / "nsyn_verification")
+        results = synconn_comparator(output_model, input_model)
+        io.save_result(results, self.output())
+
+    def output(self):
+        return self.output_path / "nsyn_verification"
+        
+    def complete(self):
+        return self.output().exists()
+
+        
+def _default_pathways(obj):
+    if len(obj.pathways) == 0:
+        mtypes = all_mtypes(obj.circuit_config_path)
+        return [(pre_mt, post_mt) for pre_mt in mtypes for post_mt in mtypes]
+    return obj.pathways
 
 
 class VerifyRewiredConn(luigi.Task):
@@ -220,17 +249,25 @@ class VerifyRewiredConn(luigi.Task):
         connprob_comparator = ana.Analysis(
             measurement=ana.terms.CONNECTION_PROBABILITY,
             observations=pd.DataFrame([{
-                **self._pathway_parameters(pathway)
-            } for pathway in self.pathways]),
+                **_pathway_parameters(pathway)
+            } for pathway in _default_pathways(self)]),
             plotter=ana.plots.crossplot,
             stats=ana.stats.binom_test
         )
-        input_model = bluebrain_models.BBPCircuit(self.circuit_config_path)
+        # TODO: the caching of bbpcircuit would mke it more efficient to run all the verificatons in th same task
+        # TODO: maybe we can do some sort of on-disk caching that can then be reused?
+        input_model = bluebrain_models.BBPCircuit(self.circuit_config_path, label='before')
         # TODO: self.input()?
-        output_model = bluebrain_models.BBPCircuit(self.output_path / "circuit_config.json")
+        output_model = bluebrain_models.BBPCircuit(self.output_path / "circuit_config.json", label='after')
 
-        results = connprob_comparator(input_model, output_model)
-        io.save_result(results, self.output_path / "connprob_verification")
+        results = connprob_comparator(output_model, input_model)
+        io.save_result(results, self.output())
+
+    def output(self):
+        return self.output_path / "connprob_verification"
+
+    def complete(self):
+        return self.output().exists()
 
 
 class VerifyRewiredGsyn(luigi.Task):
@@ -273,7 +310,6 @@ class ValidateRcorrRewiring(luigi.Task):
     account=luigi.Parameter(default='proj148')
 
     def requires(self):
-
         return self.clone(
             VerifyRewired,
             output_path=self.output().parent,
