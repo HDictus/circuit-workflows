@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import luigi
 import json
+from circuits import simulation_analysis
 
 
 class _RunDriftingGratingsSimulation(luigi.Task):
@@ -44,7 +45,6 @@ class _RunDriftingGratingsSimulation(luigi.Task):
 # TODO: duplicaiton with natrual gratings - similar logic applie
 class CreateDriftingGratingsAnalyzerConfig(luigi.Task):
 
-    circuit_config_path = luigi.Parameter()
     output_path = luigi.Parameter()
     node_pop_name = luigi.Parameter(default='V1_neurons')
 
@@ -92,22 +92,47 @@ class CreateDriftingGratingsAnalyzerConfig(luigi.Task):
         }
         self.output().write_text(json.dumps(config, indent=4))
 
+    def output(self):
+        return Path(self.output_path)
+
+    def complete(self):
+        return self.output().exists()
 
 
-class DriftingGratings(luigi.Task):
+# TODO: ew, inheritance
+class _AnalyzeDriftingGratings(luigi.Task):
+    
+    def requires(self):
+        return self.clone(
+            CreateDriftingGratingsAnalyzerConfig,
+            output_path=self.analyzer_config_path)
+
+    
+class DGPSTH(simulation_analysis.SampledPSTH, _AnalyzeDriftingGratings):
+    pass
+
+class DGRaster(simulation_analysis.RasterPlot, _AnalyzeDriftingGratings):
+    pass
+    
+
+# TODO: this is really a wrappertask.
+class DriftingGratings(luigi.WrapperTask):
 
     circuit_config_path = luigi.Parameter()
 
     def requires(self):
-        return self.clone(
-            CreateDriftingGratingsAnalyzerConfig,
-            output_path=self.output())
+        return (
+            self.clone(
+                CreateDriftingGratingsAnalyzerConfig,
+                output_path=self.analyzer_config_path),
+            self.clone(DGPSTH, analyzer_config_path=self.analyzer_config_path),
+            self.clone(DGPSTH, analyzer_config_path=self.analyzer_config_path)
+            )
 
-    # TODO: duplicate logic, here, vision_analyses, and bluebrain-models. maybe import from vision_analyses?
-    def output(self):
+    @property
+    def analyzer_config_path(self):
         return Path(self.circuit_config_path).parent / "simulations" / "drifting-gratings" / "etl" / "config.json"
 
-    def complete(self):
-        return self.output().exists()
+
 
 
