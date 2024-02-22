@@ -3,6 +3,9 @@ import subprocess
 import luigi
 import json
 import bluepysnap as bp
+import vision_analyses
+import vision_analyses.stimuli.natural_images
+import vision_analyses.stimulus_io
 from circuits import simulation_analysis
 
 class DownloadImageNette(luigi.Task):
