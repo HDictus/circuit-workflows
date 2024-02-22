@@ -64,36 +64,60 @@ class NormalizedRates(_SimAnalyzerTask):
         return self.cache_path / 'normalized-rates.feather'
 
 
+    
 # TODO: I should port these to analysis-neuro and call them here
-class RasterPlot(_SimAnalyzerTask):
+class RasterPlot(_SimAnalyzerTask, luigi.WrapperTask):
+
+    def requires(self):
+        with self._load_analyzer() as analyzer:
+            sims = analyzer.spikes.repo.report.df.simulation_id.unique()
+        for sim in sims:
+            yield self.clone(_RasterOneSim, sim_num=sim)
+
+
+class _RasterOneSim(_SimAnalyzerTask):
+
+    sim_num = luigi.Parameter()
 
     def output(self):
-        return Path(self.analyzer_config_path).parent.parent / 'vizualization' / 'raster.png'
-    
+        return Path(self.analyzer_config_path).parent.parent / 'vizualization' / f'raster{self.sim_num}.png'
+
     def complete(self):
         return self.output().exists()
-
+    
     def run(self):
         self.output().parent.mkdir(exist_ok=True)
         import matplotlib.pyplot as plt
         with self._load_analyzer() as analyzer:
             spikes = analyzer.spikes.repo.report.df
+        spikes = spikes.etl.q({'simulation_id': self.sim_num})
         fig, a = plt.subplots(figsize=(40, 20))
         plt.scatter(spikes['time'], spikes['gid'], marker='.', s=1, alpha=0.5)
         plt.xlabel('t (ms')
         plt.savefig(self.output())
 
-
-class SampledPSTH(_SimAnalyzerTask):
+class SampledPSTH(_SimAnalyzerTask, luigi.WrapperTask):
 
     sample_size = luigi.IntParameter(default=10)
-    
+
+    def requires(self):
+        with self._load_analyzer() as analyzer:
+            sims = analyzer.spikes.repo.report.df.simulation_id.unique()
+        for sim in sims:
+            yield self.clone(_PSTHOneSim, sim_num=sim)
+
+
+class _PSTHOneSim(_SimAnalyzerTask, luigi.WrapperTask):
+
+    sim_num = luigi.Parameter()
+    sample_size = luigi.Parameter()
+
     def output(self):
-        return Path(self.analyzer_config_path).parent.parent / 'vizualization' / 'sampled_PSTH.png'
+        return Path(self.analyzer_config_path).parent.parent / 'vizualization' / f'sampled_PSTH{self.sim_num}.png'
 
     def complete(self):
         return self.output().exists()
-
+    
     def run(self):
         # TODO: several duplicate lines
         self.output().parent.mkdir(exist_ok=True)
@@ -101,9 +125,10 @@ class SampledPSTH(_SimAnalyzerTask):
         sample_size = self.sample_size
         with self._load_analyzer() as analyzer:
             spikes = analyzer.spikes.repo.report.df
+        spikes = spikes.etl.q({'simulation_id': self.sim_num})
         fig, axes = plt.subplots(sample_size, figsize=(10, 20), sharex=True)
         sampled_gids = np.random.choice(spikes['gid'].unique(), size=sample_size)
-        binsize = 200
+        binsize = 100
         bins=np.arange(0, spikes['time'].max(), binsize)
         for gid, ax in zip(sampled_gids, axes):
             ax.set_title(f'{gid}')
@@ -112,7 +137,7 @@ class SampledPSTH(_SimAnalyzerTask):
         plt.xlabel('t (ms')
         plt.savefig(self.output())        
 
-
+            
 def synapses_per_connection(df):
     return df.assign(nsyn=1).groupby(
         ['@source_node', '@target_node']).nsyn.sum()
