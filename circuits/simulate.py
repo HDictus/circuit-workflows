@@ -283,25 +283,7 @@ class CreateDriftingGratingsAnalyzerConfig(luigi.Task):
         return self.output().exists()
 
 
-# TODO: ew, inheritance
-class _AnalyzeDriftingGratings(luigi.Task):
 
-    circuit_config_path = luigi.Parameter()
-    
-    def requires(self):
-        return self.clone(
-            CreateDriftingGratingsAnalyzerConfig,
-            output_path=self.analyzer_config_path)
-
-    
-class DGPSTH(simulation_analysis.SampledPSTH, _AnalyzeDriftingGratings):
-    pass
-
-class DGRaster(simulation_analysis.RasterPlot, _AnalyzeDriftingGratings):
-    pass
-    
-
-# TODO: this is really a wrappertask.
 class DriftingGratings(luigi.WrapperTask):
 
     circuit_config_path = luigi.Parameter()
@@ -309,11 +291,15 @@ class DriftingGratings(luigi.WrapperTask):
     def requires(self):
         return (
             self.clone(
-                CreateDriftingGratingsAnalyzerConfig,
-                output_path=self.analyzer_config_path),
-            self.clone(DGPSTH, analyzer_config_path=self.analyzer_config_path),
-            self.clone(DGRaster, analyzer_config_path=self.analyzer_config_path)
+                SimPSTH,
+                analyzer_config_path=self.analyzer_config_path,
+                sim_task=CreateDriftingGratingsAnalyzerConfig),
+            self.clone(
+                SimRaster,
+                analyzer_config_path=self.analyzer_config_path,
+                sim_task=CreateDriftingGratingsAnalyzerConfig)
             )
+
 
     @property
     def analyzer_config_path(self):
@@ -427,26 +413,8 @@ class CreateCircularGratingsAnalyzerConfig(luigi.Task):
             }
         }
         self.output().write_text(json.dumps(config, indent=4))
-
-# TODO: ew, inheritance
-class _AnalyzeCircularGratings(luigi.Task):
-
-    circuit_config_path = luigi.Parameter()
-    
-    def requires(self):
-        return self.clone(
-            CreateCircularGratingsAnalyzerConfig,
-            output_path=self.analyzer_config_path)
-
-    
-class CGPSTH(simulation_analysis.SampledPSTH, _AnalyzeCircularGratings):
-    pass
-
-class CGRaster(simulation_analysis.RasterPlot, _AnalyzeCircularGratings):
-    pass
     
 
-# TODO: this is really a wrappertask.
 class CircularGratings(luigi.WrapperTask):
 
     circuit_config_path = luigi.Parameter()
@@ -454,12 +422,35 @@ class CircularGratings(luigi.WrapperTask):
     def requires(self):
         return (
             self.clone(
-                CreateCircularGratingsAnalyzerConfig,
-                output_path=self.analyzer_config_path),
-            self.clone(CGPSTH, analyzer_config_path=self.analyzer_config_path),
-            self.clone(CGRaster, analyzer_config_path=self.analyzer_config_path)
+                SimPSTH,
+                analyzer_config_path=self.analyzer_config_path,
+                sim_task=CreateCircularGratingsAnalyzerConfig),
+            self.clone(
+                SimRaster,
+                analyzer_config_path=self.analyzer_config_path,
+                sim_task=CreateCircularGratingsAnalyzerConfig)
             )
 
     @property
     def analyzer_config_path(self):
         return Path(self.circuit_config_path).parent / "simulations" / "circular-gratings" / "etl" / "config.json"
+
+
+
+class _AnalyzeSimResult(luigi.Task):
+
+    circuit_config_path = luigi.Parameter()
+    sim_task = luigi.TaskParameter()
+    
+    def requires(self):
+        return self.clone(
+            self.sim_task,
+            output_path=self.analyzer_config_path)
+
+
+class SimPSTH(simulation_analysis.SampledPSTH, _AnalyzeSimresult):
+    pass
+
+class SimRaster(simulation_analysis.SampledRaster, _AnalyzeSimresult):
+    pass
+
