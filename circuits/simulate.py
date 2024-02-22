@@ -3,10 +3,14 @@ import subprocess
 import luigi
 import json
 import bluepysnap as bp
+import pandas as pd
+import numpy as np
 import vision_analyses
 import vision_analyses.stimuli.natural_images
+import vision_analyses.stimuli.circular_grating
 import vision_analyses.stimulus_io
 from circuits import simulation_analysis
+
 
 class DownloadImageNette(luigi.Task):
 
@@ -70,8 +74,6 @@ class _RunNaturalImagesSimulation(luigi.Task):
             f"sim-path={self.sim_path}"]
         print("running command:", *cmd)
         subprocess.run(" ".join(cmd), shell=True, check=True)
-        
-
 
     @property
     def sim_path(self):
@@ -99,7 +101,7 @@ class CreateNaturalImagesAnalyzerConfig(luigi.Task):
 
     def input(self):
         return self.requires().output()[0].parent.parent / 'config.json'
-    
+
     def run(self):
         sim_config_path = self.input()
         etl_path = self.input().parent / 'etl'
@@ -306,17 +308,67 @@ class DriftingGratings(luigi.WrapperTask):
         return Path(self.circuit_config_path).parent / "simulations" / "drifting-gratings" / "etl" / "config.json"
 
 
+def _get_RF_mode(circuit_config):
+    config = json.loads(Path(circuit_config).read_text(encoding='utf8'))
+    cortex_rfs = pd.read_csv(
+        Path(config['lgn_model']) / 'cortex-rfs.csv')
+    retinotopy = cortex_rfs[[
+        vision_analyses.terms.ANGLE_AZIMUTH,
+        vision_analyses.terms.ANGLE_ELEVATION]].values
+    hist2d, xbins, ybins = np.histogram2d(*retinotopy.transpose(), 4)
 
+    bi, bj = np.unravel_index(hist2d.argmax(), hist2d.shape)
+    largest_xbin_center = (xbins[bi] + xbins[bi + 1]) / 2
+    largest_ybin_center = (ybins[bj] + ybins[bj + 1]) / 2
+    #largest_bin = (largest_xbin_center, largest_ybin_center)
+    largest_bin = 43, 13  # TODO: currently we end up all the way at the edge. Not ideal.
+    import matplotlib.pyplot as plt
+    plt.imshow(hist2d, extent=[xbins.max(),xbins.min(), ybins.min(), ybins.max()])
+    plt.scatter(*retinotopy.transpose(), alpha=0.01)
+    plt.scatter(*largest_bin)
+    plt.savefig("check RF mode.png")
+    return largest_bin
+
+
+# TODO: perhaps stimulus creation should be a param processor
+#   that is probably easiest to work into SBO
 class CreateCircularGratingsStimulus(luigi.Task):
 
     stim_path = luigi.Parameter()
     circuit_config_path = luigi.Parameter()
 
     def run(self):
-        center = _get_RF_mode(self.circuit_config_path)
-        create_circular_gratings(
-            stim_path,
-            self.circuit_config_path)
+        center_posn = _get_RF_mode(self.circuit_config_path)
+        # values here taken to mimic the mode of the values used in Self et al. 2014
+        for stim_center, stim_surround, output_path in self._iter_sims():
+            general_params = {
+                vision_analyses.terms.FRAME_RATE: 20,
+                vision_analyses.terms.END_TIME: 1000,
+                vision_analyses.terms.START_TIME: 500,
+                vision_analyses.terms.SPATIAL_FREQUENCY: 0.05,
+                vision_analyses.terms.DRIFT_SPEED: 24/1000,
+                vision_analyses.terms.CONTRAST: 0.8,
+                vision_analyses.terms.ANGLE_AZIMUTH: 240,
+                vision_analyses.terms.ANGLE_ELEVATION: 160,
+                vision_analyses.terms.STIM_CENTER_SIZE: stim_center,
+                vision_analyses.terms.STIM_SURROUND_SIZE: stim_surround,
+                vision_analyses.terms.ORIENTATION: 0
+            }
+            stimulus = vision_analyses.stimuli.circular_grating.center_surround(
+                center_posn, 
+                general_params
+            )
+            vision_analyses.stimulus_io.save_stimulus(
+                stimulus, output_path)
+
+    def _iter_sims(self):
+        for stim_center in 10, 20: # degrees
+            for stim_surround in 0, 60:
+                name = f"{stim_center}_{stim_surround}"
+                yield stim_center, stim_surround, Path(self.stim_path) / name
+                
+    def output(self):
+        return [out for _, __, out in self._iter_sims()]
 
 
 class _RunCircularGratingsSim(luigi.Task):
@@ -339,7 +391,8 @@ class _RunCircularGratingsSim(luigi.Task):
             "CircularGratingsSim",
             "--config=workflows/simulations.cfg",
             f"circuit-config-path={self.circuit_config_path}",
-            f"stimuli-path={self.input()}"
+            f"stimuli-path={str(self.stim_path)}",
+            f"sim-path={str(self.sim_path)}",
             f"FindDetailedCircuit-circuit-config-path={self.circuit_config_path}",
         ]
         # TODO: be consistent: should vision analyses determine sim path or not?
@@ -369,6 +422,7 @@ class CreateCircularGratingsAnalyzerConfig(luigi.Task):
     output_path = luigi.Parameter()
     node_pop_name = luigi.Parameter(default='V1_neurons')
     circuit_config_path = luigi.Parameter()
+            
 
     def requires(self):
         return self.clone(_RunCircularGratingsSim)
@@ -420,37 +474,24 @@ class CircularGratings(luigi.WrapperTask):
     circuit_config_path = luigi.Parameter()
 
     def requires(self):
-        return (
-            self.clone(
-                SimPSTH,
-                analyzer_config_path=self.analyzer_config_path,
-                sim_task=CreateCircularGratingsAnalyzerConfig),
-            self.clone(
-                SimRaster,
-                analyzer_config_path=self.analyzer_config_path,
-                sim_task=CreateCircularGratingsAnalyzerConfig)
+        req = self.clone(
+            CreateCircularGratingsAnalyzerConfig,
+            output_path=self.analyzer_config_path)
+        if req.complete():
+            return (
+                req,
+                self.clone(
+                    simulation_analysis.SampledPSTH,
+                    analyzer_config_path=self.analyzer_config_path),
+                self.clone(
+                    simulation_analysis.RasterPlot,
+                    analyzer_config_path=self.analyzer_config_path,)
             )
+        return req
 
     @property
     def analyzer_config_path(self):
         return Path(self.circuit_config_path).parent / "simulations" / "circular-gratings" / "etl" / "config.json"
 
 
-
-class _AnalyzeSimResult(luigi.Task):
-
-    circuit_config_path = luigi.Parameter()
-    sim_task = luigi.TaskParameter()
-    
-    def requires(self):
-        return self.clone(
-            self.sim_task,
-            output_path=self.analyzer_config_path)
-
-
-class SimPSTH(simulation_analysis.SampledPSTH, _AnalyzeSimresult):
-    pass
-
-class SimRaster(simulation_analysis.SampledRaster, _AnalyzeSimresult):
-    pass
 
