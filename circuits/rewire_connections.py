@@ -5,6 +5,7 @@ from circuits.simulation_analysis import synapses_per_connection, pathway_edges,
 import circuits.simulation_analysis as analyze
 from connectome_manipulator.connectome_manipulation.manipulation.conn_correlation import\
     _rewire_based_on_rcorr, _determine_structurally_viable, _calculate_response_correlation, _load_activity
+from circuits.simulate import AnalyzeNaturalImages
 import subprocess
 from multiprocessing import Pool
 import json
@@ -90,19 +91,20 @@ class RewireToMtype(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    normalized_rates = luigi.Parameter()
     output_path = luigi.Parameter()
     post_mtype = luigi.Parameter()
     account = luigi.Parameter(default='proj148')
     edge_pop = luigi.Parameter(default="V1_neurons__V1_neurons__chemical_synapse") # TODO: shouldn't be necessary
-    pid = luigi.IntParameter(default=0)
 
+    def requires(self):
+        return self.clone(AnalyzeNaturalImages)
 
     def run(self):
         script = Path(__file__).parent / 'scripts' / 'run_pathway_rewiring.py'
+        normalized_rates = self.requires().output()[-1]
         self.output().parent.mkdir(exist_ok=True)
         cmd = (f'srun --account=proj148 --mem=0 --time=8:00:00 --exclusive --partition=prod python {script} ' +
-               f'{self.circuit_config_path} {self.struct_config_path} {self.post_mtype} {self.edge_pop} {self.output()} {self.normalized_rates}')
+               f'{self.circuit_config_path} {self.struct_config_path} {self.post_mtype} {self.edge_pop} {self.output()} {normalized_rates}')
         print("running: ", cmd)
         subprocess.run(
             [cmd],
@@ -120,8 +122,6 @@ class RewireBasedOnRCorr(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    normalized_rates = luigi.Parameter()
-    output_path = luigi.Parameter()
     pathways = luigi.ListParameter(default=[])
     account = luigi.Parameter(default='proj148')
     edge_pop = luigi.Parameter(default="V1_neurons__V1_neurons__chemical_synapse") # TODO: shouldn't be necessary
@@ -132,11 +132,15 @@ class RewireBasedOnRCorr(luigi.Task):
         return (
             self.clone(
                 RewireToMtype,
-                pid=pid,
-                post_mtype=post)
+                post_mtype=post,
+                output_path=self.output_path)
             for pid, (post, pre) in enumerate(pathways.groupby('post')['pre'])
         )
 
+    @property
+    def output_path(self):
+        return Path(self.circuit_config_path).parent / "rewiring"
+    
     def output(self):
         return Path(self.output_path) / 'edges.h5', Path(self.output_path) / 'circuit_config.json'
     
@@ -198,8 +202,6 @@ class VerifyRewiredNsyn(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    normalized_rates = luigi.Parameter()
-    output_path = luigi.Parameter()
     pathways = luigi.ListParameter([])
     account=luigi.Parameter(default='proj148')
 
@@ -223,6 +225,9 @@ class VerifyRewiredNsyn(luigi.Task):
         results = synconn_comparator(output_model, input_model)
         io.save_result(results, self.output())
 
+    def output_path(self):
+        return Path(self.require().output()[0]).parent
+
     def output(self):
         return self.output_path / "nsyn_verification"
         
@@ -241,8 +246,6 @@ class VerifyRewiredConn(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    normalized_rates = luigi.Parameter()
-    output_path = luigi.Parameter()
     pathways = luigi.ListParameter([])
     account=luigi.Parameter(default='proj148')
 
@@ -268,6 +271,9 @@ class VerifyRewiredConn(luigi.Task):
         results = connprob_comparator(output_model, input_model)
         io.save_result(results, self.output())
 
+    def output_path(self):
+        return Path(self.require().output()[0]).parent
+    
     def output(self):
         return self.output_path / "connprob_verification"
 
@@ -280,7 +286,6 @@ class VerifyRewiredGsyn(luigi.Task):
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
     # TODO: what was the pattern to deal with this again?
-    normalized_rates = luigi.Parameter()
     output_path = luigi.Parameter()
     pathways = luigi.ListParameter(default=[])
     account=luigi.Parameter(default='proj148')
@@ -290,13 +295,11 @@ class VerifyRewiredGsyn(luigi.Task):
         pass
 
 
-class VerifyRewired(luigi.Task):
+class VerifyRewired(luigi.WrapperTask):
 
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    normalized_rates = luigi.Parameter()
-    output_path = luigi.Parameter()
     pathways = luigi.ListParameter(default=[])
     account=luigi.Parameter(default='proj148')
 
@@ -309,8 +312,6 @@ class ValidateRcorrRewiring(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    normalized_rates = luigi.Parameter()
-    output_path = luigi.Parameter()
     pathways = luigi.ListParameter(default=[])
     account=luigi.Parameter(default='proj148')
 
@@ -323,6 +324,9 @@ class ValidateRcorrRewiring(luigi.Task):
     def input(self):
         return self.requires().output()
 
+    def output_path(self):
+        return Path(self.require().output()[0]).parent
+=
     def output(self):
         return Path(self.output_path) / "validation_report"
 
