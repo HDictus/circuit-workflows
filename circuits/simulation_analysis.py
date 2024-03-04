@@ -69,10 +69,9 @@ class NormalizedRates(_SimAnalyzerTask):
 class RasterPlot(_SimAnalyzerTask, luigi.WrapperTask):
 
     def requires(self):
-        with self._load_analyzer() as analyzer:
-            sims = analyzer.spikes.repo.report.df.simulation_id.unique()
-        for sim in sims:
-            yield self.clone(_RasterOneSim, sim_num=sim)
+        paths = Path(self.analyzer_config_path).glob("*/simulation_config.json")
+        for path in paths:
+            yield self.clone(_RasterOneSim, sim_num=path.parent.name)
 
 
 class _RasterOneSim(_SimAnalyzerTask):
@@ -86,6 +85,7 @@ class _RasterOneSim(_SimAnalyzerTask):
         return self.output().exists()
     
     def run(self):
+        self.output().parent.parent.mkdir(exist_ok=True)
         self.output().parent.mkdir(exist_ok=True)
         import matplotlib.pyplot as plt
         with self._load_analyzer() as analyzer:
@@ -101,10 +101,9 @@ class SampledPSTH(_SimAnalyzerTask, luigi.WrapperTask):
     sample_size = luigi.IntParameter(default=10)
 
     def requires(self):
-        with self._load_analyzer() as analyzer:
-            sims = analyzer.spikes.repo.report.df.simulation_id.unique()
-        for sim in sims:
-            yield self.clone(_PSTHOneSim, sim_num=sim)
+        paths = Path(self.analyzer_config_path).glob("*/simulation_config.json")
+        for path in paths:
+            yield self.clone(_PSTHOneSim, sim_num=path.parent.name)
 
 
 class _PSTHOneSim(_SimAnalyzerTask, luigi.WrapperTask):

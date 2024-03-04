@@ -101,7 +101,8 @@ class RewireToMtype(luigi.Task):
 
     def run(self):
         script = Path(__file__).parent / 'scripts' / 'run_pathway_rewiring.py'
-        normalized_rates = self.requires().output()[-1]
+        normalized_rates = self.requires().output()
+        self.output().parent.parent.mkdir(exist_ok=True)
         self.output().parent.mkdir(exist_ok=True)
         cmd = (f'srun --account=proj148 --mem=0 --time=8:00:00 --exclusive --partition=prod python {script} ' +
                f'{self.circuit_config_path} {self.struct_config_path} {self.post_mtype} {self.edge_pop} {self.output()} {normalized_rates}')
@@ -220,16 +221,16 @@ class VerifyRewiredNsyn(luigi.Task):
         )
         input_model = bluebrain_models.BBPCircuit(self.circuit_config_path, label='before')
         # TODO: self.input()?
-        output_model = bluebrain_models.BBPCircuit(self.output_path / "circuit_config.json", label='after')
+        output_model = bluebrain_models.BBPCircuit(self.output_path() / "circuit_config.json", label='after')
 
         results = synconn_comparator(output_model, input_model)
         io.save_result(results, self.output())
 
     def output_path(self):
-        return Path(self.require().output()[0]).parent
+        return Path(self.requires().output()[0]).parent
 
     def output(self):
-        return self.output_path / "nsyn_verification"
+        return Path(self.output_path()) / "nsyn_verification"
         
     def complete(self):
         return self.output().exists()
@@ -266,16 +267,16 @@ class VerifyRewiredConn(luigi.Task):
         # TODO: maybe we can do some sort of on-disk caching that can then be reused?
         input_model = bluebrain_models.BBPCircuit(self.circuit_config_path, label='before')
         # TODO: self.input()?
-        output_model = bluebrain_models.BBPCircuit(self.output_path / "circuit_config.json", label='after')
+        output_model = bluebrain_models.BBPCircuit(self.output_path() / "circuit_config.json", label='after')
 
         results = connprob_comparator(output_model, input_model)
         io.save_result(results, self.output())
 
     def output_path(self):
-        return Path(self.require().output()[0]).parent
+        return Path(self.requires().output()[0]).parent
     
     def output(self):
-        return self.output_path / "connprob_verification"
+        return self.output_path() / "connprob_verification"
 
     def complete(self):
         return self.output().exists()
@@ -326,9 +327,9 @@ class ValidateRcorrRewiring(luigi.Task):
 
     def output_path(self):
         return Path(self.require().output()[0]).parent
-=
+
     def output(self):
-        return Path(self.output_path) / "validation_report"
+        return Path(self.output_path()) / "validation_report"
 
     def complete(self):
         return self.output().exists()

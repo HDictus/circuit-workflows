@@ -212,17 +212,20 @@ class _RunDriftingGratingsSimulation(luigi.Task):
 
     @property
     def sim_path(self):
-        return Path(self.circuit_config_path).parent / 'simulations' / 'drifting-gratings'
+        return Path(self.circuit_config_path).parent / 'simulations'/ 'debug' / 'drifting-gratings'
 
     @property
     def stim_path(self):
         return self.sim_path / "stimulus"
     
     def output(self):
-        return self.sim_path / "0" / "simulation_config.json",
+        return list(self.sim_path.glob("*/simulation_config.json"))
 
     def complete(self):
-        return all(Path(str(o) + ".SUCCESS").exists() for o in self.output())
+        print(self.output())
+        print([Path(str(o) + ".SUCCESS").exists() for o in self.output()])
+        return all(Path(str(o) + ".SUCCESS").exists() for o in self.output()) and (
+            self.sim_path / 'config.json').exists()
 
 
 # TODO: really this kind of logic should be alongside the simulation definition
@@ -238,7 +241,7 @@ class CreateDriftingGratingsAnalyzerConfig(luigi.Task):
         return self.clone(_RunDriftingGratingsSimulation)
 
     def input(self):
-        return self.requires().output()[0].parent.parent / 'config.json'
+        return self.requires().sim_path / 'config.json'
     
     def run(self):
         sim_config_path = self.input()
@@ -265,7 +268,7 @@ class CreateDriftingGratingsAnalyzerConfig(luigi.Task):
                             'stimulus': {'bounds': [500, 2500]}
                         },
                         'limit': None,
-                        'node_set': None
+                        'node_set': None # TODO: limit analysis to central column
                     },
                     "features": [
                         {'type': 'multi',
@@ -291,16 +294,19 @@ class DriftingGratings(luigi.WrapperTask):
     circuit_config_path = luigi.Parameter()
 
     def requires(self):
-        return (
-            self.clone(
-                SimPSTH,
-                analyzer_config_path=self.analyzer_config_path,
-                sim_task=CreateDriftingGratingsAnalyzerConfig),
-            self.clone(
-                SimRaster,
-                analyzer_config_path=self.analyzer_config_path,
-                sim_task=CreateDriftingGratingsAnalyzerConfig)
-            )
+        return self.clone(
+            CreateDriftingGratingsAnalyzerConfig,
+            output_path=self.analyzer_config_path)
+        # return (
+        #     self.clone(
+        #         SimPSTH,
+        #         analyzer_config_path=self.analyzer_config_path,
+        #         sim_task=CreateDriftingGratingsAnalyzerConfig),
+        #     self.clone(
+        #         SimRaster,
+        #         analyzer_config_path=self.analyzer_config_path,
+        #         sim_task=CreateDriftingGratingsAnalyzerConfig)
+        #     )
 
 
     @property
@@ -358,14 +364,17 @@ class CreateCircularGratingsStimulus(luigi.Task):
                 center_posn, 
                 general_params
             )
+            # TODO: add to vca - automatically on stimulus save
+            #   something about resolution
             vision_analyses.stimulus_io.save_stimulus(
                 stimulus, output_path)
 
     def _iter_sims(self):
-        for stim_center in 10, 20: # degrees
-            for stim_surround in 0, 60:
-                name = f"{stim_center}_{stim_surround}"
-                yield stim_center, stim_surround, Path(self.stim_path) / name
+        stim_center_radii = [2.5, 7.5, 15, 50, 10, 20, 10, 20]
+        stim_surround_radii = [0, 0, 0, 0, 0, 0, 0, 60, 60]
+        for stim_center, stim_surround in zip(stim_center_radii, stim_surround_radii):
+            name = f"{stim_center}_{stim_surround}"
+            yield stim_center, stim_surround, Path(self.stim_path) / name
                 
     def output(self):
         return [out for _, __, out in self._iter_sims()]
@@ -429,6 +438,12 @@ class CreateCircularGratingsAnalyzerConfig(luigi.Task):
 
     def input(self):
         return self.requires().output()[0].parent.parent / 'config.json'
+
+    def output(self):
+        return Path(self.output_path)
+
+    def complete(self):
+        return self.output().exists()
     
     def run(self):
         sim_config_path = self.input()

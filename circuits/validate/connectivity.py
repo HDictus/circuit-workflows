@@ -1,4 +1,5 @@
 import luigi
+from circuits.validate import RunValidation
 
 
 VALIDATIONS = [
