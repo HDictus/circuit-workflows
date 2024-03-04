@@ -1,0 +1,55 @@
+{
+    "version": 1,
+    "network": "$circuit_config",
+    "target_simulator": "CORENEURON",
+    "node_sets_file": "node_sets.json",
+    "node_set": "All",
+    "run": {
+        "dt": 0.025,
+        "forward_skip": 5001,
+        "random_seed": $Trial_num,
+        "tstop": $duration
+    },
+    "output": {
+        "output_dir": "reporting",
+        "spikes_file": "spikes.h5"
+    },
+    "connection_overrides": [{
+        "name" : "disable_nonalpha",
+        "source": "LGd-sh",
+        "target": "VISp",
+        "weight": 0
+    }],
+
+    "inputs": {
+        "NoiseAll": {
+            "module": "noise",
+            "mean_percent": 30,
+            "variance": 0.001,
+            "delay": 0,
+            "duration": $duration,
+            "input_type": "current_clamp",
+            "node_set": "All"
+        },
+        "LGNSpikes": {
+            "input_type": "spikes",
+            "spike_file": "lgn_spikes.h5",
+            "delay": 0,
+            "duration": $duration,
+            "module": "synapse_replay",
+            "source": "$lgn_population",
+            "node_set": "VISp"
+        }
+    },
+    "reports": {
+        "soma_v": {
+            "cells": "VISp@left-central_column-300.0um",
+            "type": "compartment",
+            "variable_name": "v",
+            "dt": 1,
+            "start_time": 0,
+            "end_time": 2500
+        }    
+    }
+
+}
