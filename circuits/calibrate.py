@@ -10,7 +10,7 @@ from circuits.config_writing import create_s2f_calibration_dicts
 
 
 S2F_SCRIPT = Path(__file__).parent / "bash_scripts" / 's2f.bash'
-
+PSP_SCRIPT = Path(__file__).parent / "bash_scripts" / 'launch_psp.bash'
 
 class WriteS2FCalibrationYaml(luigi.Task):
     """Write the yaml file for s2f calibration."""
@@ -69,3 +69,48 @@ class S2fRecipe(luigi.Task):
 
     def complete(self):
         return self.output().exists()
+
+
+# TODO: ideally we'd have a separate set for each region:
+#   psp validation is then run on a region-by-region basis
+#   however, since we're currently running sscx psps on visp
+#   that doesn't make sense for the moment.
+#   actually, ideally each psp validation should be very specific
+#   about which region its in.
+# TODO: rather than copying all psp yamls, copy those relevant to the region.
+# that's something for the copyrecipe task...
+class PSPCalibration(luigi.Task):
+    
+    circuit_dir = luigi.Parameter()
+    account = luigi.Parameter()
+    region = luigi.Parameter()
+    hemisphere = luigi.Parameter()
+
+    def requires(self):
+        return self.clone(build.BuildRegion)
+    
+    # TODO: this bioname location default should be in only one location in the code
+    @property
+    def bioname_path(self):
+        return Path(self.circuit_dir) / 'bioname'
+
+    # TODO: should be a parameter that defaults to this
+    @property
+    def recipe_path(self):
+        return Path(self.bioname_path) / 'psp-calibration'
+    
+    def output(self):
+        return Path(self.circuit_dir) / 'psp-calibration'
+    
+    def run(self):
+        subprocess.run(
+            ["bash",
+             PSP_SCRIPT.resolve(),
+             Path(self.circuit_dir).resolve(),
+             Path(self.recipe_path).resolve()],
+            check=True
+        )
+        (self.output() / '_SUCCESS').write_text(' ')
+
+    def complete(self):
+        return (self.output() / '_SUCCESS').exists()

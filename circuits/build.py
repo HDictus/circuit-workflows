@@ -13,7 +13,8 @@ from circuits.config_writing import (
     create_cluster_config,
     create_manifest,
     edge_pop_name,
-    node_pop_name
+    node_pop_name,
+    write_blueconfig
 )
 
 class CopyRecipe(luigi.Task):
@@ -55,7 +56,6 @@ class CopyComposition(luigi.Task):
 
     bioname_path = luigi.Parameter()
     atlas_path = luigi.Parameter()
-
     def requires(self):
         return self.clone(atlas.CompleteAtlas), self.clone(CopyRecipe)
 
@@ -63,9 +63,16 @@ class CopyComposition(luigi.Task):
         bioname_path = Path(self.bioname_path)
         shutil.copy(Path(self.atlas_path / 'composition.yaml'),
                     bioname_path / 'cell_composition.yaml')
+        print("copying .git to bioname to fool circuit-build...")
+        shutil.copytree(Path(__file__).parent.parent / '.git',
+                        bioname_path / '.git')
+
 
     def complete(self):
-        return (Path(self.bioname_path) / 'cell_composition.yaml').exists()
+        return all([
+            (Path(self.bioname_path) / 'cell_composition.yaml').exists(),
+            (Path(self.bioname_path) / '.git').exists()
+        ])
 
 
 @requires(CopyComposition)
@@ -113,6 +120,9 @@ class BuildStructural(luigi.Task):
              "--rerun-incomplete"],
             check=True
         )
+        write_blueconfig(Path(self.circuit_dir) / 'sonata' / 'struct_circuit_config.json',
+                         Path(self.bioname_path),
+                         self.output())
 
     def output(self):
         return Path(self.circuit_dir) / 'CircuitConfig_struct'
@@ -159,7 +169,7 @@ class BuildFunctional(luigi.Task):
 
     def complete(self):
         edges = (Path(self.circuit_dir) / 'sonata' / 'networks' / 'edges' /
-                 'functional' / "V1_neurons__V1_neurons__chemical_synapse" / "edges.h5")
+                 'functional' / edge_pop_name(self.region) / "edges.h5")
         return self.output().exists() and edges.exists()
 
 
@@ -171,6 +181,20 @@ class BuildRegion(luigi.Task):
     hemisphere = luigi.Parameter()
     account = luigi.Parameter()
 
+    def output(self):
+        return Path(self.circuit_dir) / "CircuitConfig"
+        
+    def run(self):
+        write_blueconfig(
+            Path(self.requires().output()),
+            #  TODO: single source of truth
+            Path(self.circuit_dir) / 'bioname',
+            self.output(),
+            self.region)
+    
     def requires(self):
         return self.clone(
             BuildFunctional, bioname_path=Path(self.circuit_dir) / 'bioname')
+
+    def complete(self):
+        return self.output().exists()

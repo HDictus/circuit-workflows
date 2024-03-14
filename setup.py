@@ -22,11 +22,13 @@ setup(
         'numpy',
         'pyyaml',
         'voxcell',
-        'circuit-build',
+        'circuit-build==5.1.0',
         'bluepysnap',
         'bbp-workflow-cli',
         'pyminicli',
         'bluebrain-models'
+        'bluepy-configfile',
+        'projectionizer>=3.0.0.dev0',
     ],
     extras_require={"docs": ["sphinx", "sphinx-bluebrain-theme"]},
     project_urls={
