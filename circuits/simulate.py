@@ -268,7 +268,7 @@ class CreateDriftingGratingsAnalyzerConfig(luigi.Task):
                             'stimulus': {'bounds': [500, 2500]}
                         },
                         'limit': None,
-                        'node_set': None # TODO: limit analysis to central column
+                        'node_set': "VISp@left-central_column-300.0um" # TODO: limit analysis to central column
                     },
                     "features": [
                         {'type': 'multi',
@@ -282,7 +282,7 @@ class CreateDriftingGratingsAnalyzerConfig(luigi.Task):
         self.output().write_text(json.dumps(config, indent=4))
 
     def output(self):
-        return Path(self.output_path)
+        return self.input().parent / 'etl' / 'config.json'
 
     def complete(self):
         return self.output().exists()
@@ -312,6 +312,130 @@ class DriftingGratings(luigi.WrapperTask):
     @property
     def analyzer_config_path(self):
         return Path(self.circuit_config_path).parent / "simulations" / "drifting-gratings" / "etl" / "config.json"
+
+
+class _RunStaticGratingsSimulation(luigi.Task):
+
+    circuit_config_path = luigi.Parameter()
+
+    def run(self):
+        # TODO: write config task
+        cmd = [
+            "bbp-workflow",
+            "launch",
+            "--follow",
+            "vision_analyses.simulations",
+            "StaticGratingsSim",
+            "--config=workflows/simulations.cfg",
+            f"circuit-config-path={self.circuit_config_path}",
+            f"FindDetailedCircuit-circuit-config-path={self.circuit_config_path}",
+        ]
+        # TODO: be consistent: should vision analyses determine sim path or not?
+        print("running command:", *cmd)
+        subprocess.run(" ".join(cmd), shell=True, check=True)
+
+    @property
+    def sim_path(self):
+        return Path(self.circuit_config_path).parent / 'simulations'/ 'debug' / 'static-gratings'
+
+    @property
+    def stim_path(self):
+        return self.sim_path / "stimulus"
+    
+    def output(self):
+        return list(self.sim_path.glob("*/simulation_config.json"))
+
+    def complete(self):
+        print(self.output())
+        print([Path(str(o) + ".SUCCESS").exists() for o in self.output()])
+        return all(Path(str(o) + ".SUCCESS").exists() for o in self.output()) and (
+            self.sim_path / 'config.json').exists()
+
+
+# TODO: really this kind of logic should be alongside the simulation definition
+#   let bbp-workflow run it.
+# TODO: duplicaiton with natrual gratings - similar logic applie
+class CreateStaticGratingsAnalyzerConfig(luigi.Task):
+
+    output_path = luigi.Parameter()
+    node_pop_name = luigi.Parameter(default='V1_neurons')
+    circuit_config_path = luigi.Parameter()
+
+    def requires(self):
+        return self.clone(_RunStaticGratingsSimulation)
+
+    def input(self):
+        return self.requires().sim_path / 'config.json'
+    
+    def run(self):
+        sim_config_path = self.input()
+        etl_path = self.input().parent / 'etl'
+        etl_path.mkdir(exist_ok=True)
+        duration = json.loads(sim_config_path.read_text(encoding='utf8'))['attrs']['duration']
+
+        image_dur = 200 # ms
+        config = {
+            'version': 3,
+            'simulation_campaign': str(sim_config_path),
+            'output': 'output',
+            'analysis': {
+                'spikes': {
+                    'extraction': {
+                        'neuron_classes': {
+                            self.node_pop_name: {
+                                "population": self.node_pop_name},
+                            },
+                        'report': {'type': 'spikes'},
+                        'windows': {
+                            # TODO: should be in one location
+                            'gray': {'bounds': [0, 500]},
+                            'stimulus': {'bounds': [500, 2500]}
+                        },
+                        'limit': None,
+                        'node_set': "VISp@left-central_column-300.0um" # TODO: limit analysis to central column
+                    },
+                    "features": [
+                        {'type': 'multi',
+                         'groupby': ['simulation_id', 'circuit_id', 'neuron_class', 'window'],
+                         'function': 'blueetl.external.bnac.calculate_features.calculate_features_multi',
+                         'params': {'export_all_neurons': True}}
+                    ]
+                }
+            }
+        }
+        self.output().write_text(json.dumps(config, indent=4))
+
+    def output(self):
+        return self.input().parent / 'etl' / 'config.json'
+
+    def complete(self):
+        return self.output().exists()
+
+
+
+class StaticGratings(luigi.WrapperTask):
+
+    circuit_config_path = luigi.Parameter()
+
+    def requires(self):
+        return self.clone(
+            CreateStaticGratingsAnalyzerConfig,
+            output_path=self.analyzer_config_path)
+        # return (
+        #     self.clone(
+        #         SimPSTH,
+        #         analyzer_config_path=self.analyzer_config_path,
+        #         sim_task=CreateStaticGratingsAnalyzerConfig),
+        #     self.clone(
+        #         SimRaster,
+        #         analyzer_config_path=self.analyzer_config_path,
+        #         sim_task=CreateStaticGratingsAnalyzerConfig)
+        #     )
+
+
+    @property
+    def analyzer_config_path(self):
+        return Path(self.circuit_config_path).parent / "simulations" / "static-gratings" / "etl" / "config.json"
 
 
 def _get_RF_mode(circuit_config):

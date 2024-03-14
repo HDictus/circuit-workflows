@@ -2,7 +2,6 @@
     "version": 1,
     "network": "$circuit_config",
     "target_simulator": "CORENEURON",
-    "node_sets_file": "node_sets.json",
     "node_set": "All",
     "run": {
         "dt": 0.025,
@@ -14,12 +13,6 @@
         "output_dir": "reporting",
         "spikes_file": "spikes.h5"
     },
-    "connection_overrides": [{
-        "name" : "disable_nonalpha",
-        "source": "LGd-sh",
-        "target": "VISp",
-        "weight": 0
-    }],
 
     "inputs": {
         "NoiseAll": {
