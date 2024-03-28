@@ -2,7 +2,7 @@
 #SBATCH --job-name=projections
 #SBATCH --nodes=1
 #SBATCH --time=24:00:00  # expected time + some safe margin
-#SBATCH --cpus-per-task=1
+#SBATCH --cpus-per-task=72
 #SBATCH --constraint=nvme
 #SBATCH --mem=0
 #SBATCH --partition=prod
@@ -16,7 +16,6 @@ OUTDIR=$2
 
 # Number of processes in parallel functions (OOM Error -> use less cores)
 PARALLEL_COUNT=32
-module load unstable spatial-index
-
-projectionizer start -c $CONFIG -o $OUTDIR --workers 8
+# module load unstable spatial-index
+projectionizer create-projections --resume -c $CONFIG -o $OUTDIR
 

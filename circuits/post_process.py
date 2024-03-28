@@ -8,51 +8,46 @@ from circuits.config_writing import node_pop_name
 import subprocess
 
 
-# class FixSonataCircuitConfig(luigi.Task):
-#     """Add missing values to the circuit config
+class FixSonataCircuitConfig(luigi.Task):
+    """Add missing values to the circuit config
 
-#     The sonata config created by circuit-build does not have all the required info.
-#     This task adds the missing information.
-#     """
+    The sonata config created by circuit-build does not have all the required info.
+    This task adds the missing information.
+    """
 
-#     circuit_dir = luigi.Parameter()
-#     bioname_dir = luigi.Parameter()
+    circuit_dir = luigi.Parameter()
+    bioname_dir = luigi.Parameter()
 
-#     def requires(self):
-#         return self.clone(build.BuildCircuit)
+    def requires(self):
+        return self.clone(build.BuildCircuit)
 
-#     def output(self):
-#         return Path(self.circuit_dir) / "sonata" / "circuit_config.json"
+    def output(self):
+        return Path(self.circuit_dir) / "sonata" / "circuit_config.json"
 
-#     @staticmethod
-#     def backup_path(config_path):
-#         return config_path.parent / 'circuit_config_unadjusted.json'
+    @staticmethod
+    def backup_path(config_path):
+        return config_path.parent / 'circuit_config_unadjusted.json'
     
-#     def run(self):
-#         config_path = self.output()
-#         manifest_path = Path(self.bioname_dir) / "MANIFEST.yaml"
-#         config = json.loads(config_path.read_text())
+    def run(self):
+        config_path = self.output()
+        manifest_path = Path(self.bioname_dir) / "MANIFEST.yaml"
+        config = json.loads(config_path.read_text())
 
-#         backup_path = self.backup_path(config_path)
-#         backup_path.write_text(json.dumps(config, indent=4))
-#         manifest = yaml.load(manifest_path.read_text(), Loader=yaml.SafeLoader)
+        backup_path = self.backup_path(config_path)
+        backup_path.write_text(json.dumps(config, indent=4))
+        manifest = yaml.load(manifest_path.read_text(), Loader=yaml.SafeLoader)
 
-#         for nodes in config['networks']['nodes']:
-#             for name, population in nodes['populations'].items():
-#                 emodels = manifest['common']['synthesize_emodel_release'] + '/hoc_files'
-#                 population['biophysical_neuron_models_dir'] = emodels
-#                 population['morphologies_dir'] = f'$BASE_DIR/../morphologies/{name}'
-#         config['atlas'] = manifest['common']['atlas']
+        config['atlas'] = manifest['common']['atlas']
         
-#         config_path.write_text(json.dumps(config, indent=4))
+        config_path.write_text(json.dumps(config, indent=4))
 
-#     def complete(self):
-#         config_path = self.output()
-#         backup_path = self.backup_path(config_path)
-#         return backup_path.exists() and (
-#             config_path.stat().st_mtime >
-#             backup_path.stat().st_mtime
-#             )
+    def complete(self):
+        config_path = self.output()
+        backup_path = self.backup_path(config_path)
+        return backup_path.exists() and (
+            config_path.stat().st_mtime >
+            backup_path.stat().st_mtime
+            )
 
 
 # TODO: the 'standardizing' of the bioname location should be done in one place

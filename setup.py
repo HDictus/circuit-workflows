@@ -22,8 +22,9 @@ setup(
         'numpy',
         'pyyaml',
         'voxcell',
-        'circuit-build==5.1.0',
+        'circuit-build==5.2.0',
         'bluepysnap',
+        'emodel-generalization',
         'bbp-workflow-cli',
         'pyminicli',
         'bluebrain-models'

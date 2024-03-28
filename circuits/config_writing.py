@@ -11,10 +11,13 @@ def node_pop_name(region):
     return f"{region}_neurons"
 
 
-def edge_pop_name(region):
+def edge_pop_name(src_region, tgt_region=None):
     """Name of an edge population corresponding to region."""
-    node_pop = node_pop_name(region)
-    return f"{node_pop}__{node_pop}__chemical_synapse"
+    if tgt_region is None:
+        tgt_region = src_region
+    src_node_pop = node_pop_name(src_region)
+    tgt_node_pop = node_pop_name(tgt_region)
+    return f"{src_node_pop}__{tgt_node_pop}__chemical_synapse"
 
 
 def create_manifest(bioname_path, atlas_path, region, hemisphere='both'):
@@ -25,9 +28,7 @@ def create_manifest(bioname_path, atlas_path, region, hemisphere='both'):
             "atlas": str(atlas_path),
            "region": region,
            "synthesis": True,
-           "morph_release": (
-                '/gpfs/bbp.cscs.ch/project/proj82/'
-                'scratch/home/arnaudon/axon_morph_release'),
+           "morph_release": '/gpfs/bbp.cscs.ch/project/proj148/axon_morph_release',
            "emodel_release": emodels,
            "node_population_name": node_pop_name(region),
            "edge_population_name": edge_pop_name(region),
@@ -90,7 +91,8 @@ def create_cluster_config(account):
                 "DASK_DISTRIBUTED__COMM__TIMEOUTS__CONNECT": "200000ms"
             }
         },
-        "compute_ais_scales": {
+        
+        "adapt_emodels": {
             "salloc": f"-A {account} -p prod -C nvme -n1000 --mem 0 --time 24:00:00",
             "env_vars": {
                 "DASK_DISTRIBUTED__LOGGING__DISTRIBUTED": "info",
