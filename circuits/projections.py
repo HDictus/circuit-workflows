@@ -2,6 +2,7 @@ import luigi
 import numpy as np
 import yaml
 import json
+import tempfile
 import bluepysnap as bp
 import subprocess
 from pathlib import Path
@@ -10,13 +11,17 @@ import pkg_resources
 import pandas as pd
 from scipy.signal import decimate
 from voxcell import VoxelData
+from voxcell import CellCollection
 from voxcell.nexus.voxelbrain import Atlas
 from circuits.config_writing import edge_pop_name, node_pop_name
 import projectionizer
+from connectome_manipulator.connectome_manipulation.converters import parquet_to_sonata, create_parquet_metadata
 from projectionizer import fiber_simulation, step_3_write
 
-
-PROJECTIONIZER_SCRIPT = Path(__file__).parent / "bash_scripts" / "projectionizer.sbatch"
+BASH_SCRIPTS = Path(__file__).parent / "bash_scripts"
+PROJECTIONIZER_SCRIPT = BASH_SCRIPTS / "projectionizer.sbatch"
+PARQUET2SONATA = BASH_SCRIPTS / 'parquet2sonata.sbatch'
+CONCAT_SCRIPT = BASH_SCRIPTS / 'concat_core_shell.py'
 
 # TODO: the way I have done this is all wrong.
 # I've taken a way I decided to do things in the moment and simply transplanted it.
@@ -61,22 +66,22 @@ def srun_task(task, kwargs, module_str, slurm_cmd):
 
 
 def extract_relative_synapse_density(image, layer_boundaries):
-    
+
     return
-    
-    
+
+
 class DownloadFlatmap(luigi.Task):
-    
+
     circuit_dir = luigi.Parameter()
-    
+
     @property
     def atlas_dir(self):
         # TODO: there should be a single source of truth for this default
         return Path(self.circuit_dir) / '.atlas'
-    
+
     def output(self):
         return self.atlas_dir / 'mouse_isocortex_enhanced' / 'flatmap_both_downsampled.nrrd'
-    
+
     def run(self):
         subprocess.run(['wget', 'https://zenodo.org/records/8316357/files/mouse_isocortex_enhanced.zip'], cwd=self.atlas_dir, check=True)
         subprocess.run(['unzip', 'mouse_isocortex_enhanced.zip'], cwd=self.atlas_dir, check=True)
@@ -87,8 +92,8 @@ class DownloadFlatmap(luigi.Task):
         voxel_positions = vd_25um.indices_to_positions(np.transpose(np.nonzero(np.ones(shape_25um))))
         voxel_values = flatmap.lookup(voxel_positions)
         vd_25um.with_data(voxel_values.reshape(shape_25um + (2,))).save_nrrd(self.output())
-        
-        
+
+
     def complete(self):
         return self.output().exists()
 
@@ -123,7 +128,7 @@ class ProjectionFibers(luigi.Task):
         voxels = np.transpose(np.nonzero(l4_region))
         chosen = np.random.choice(range(len(voxels)), size=self.num_fibers)
         chosen_positions = phy.indices_to_positions(voxels[chosen])
-        original_positions = chosen_positions
+        original_positions = chosen_positions.copy()
         chosen_directions = dvs.lookup(chosen_positions)
         distance = (phy.lookup(chosen_positions) + 1000)
         chosen_positions -= distance[:, np.newaxis] * chosen_directions
@@ -132,8 +137,8 @@ class ProjectionFibers(luigi.Task):
             columns=list('xyzuvw'))
         fibers[['l4x', 'l4y', 'l4z']] = original_positions
         fibers.to_csv(self.output())
-    
-    
+
+
 class WriteProjectionConfig(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
@@ -141,6 +146,7 @@ class WriteProjectionConfig(luigi.Task):
     fibers_path = luigi.Parameter()
     num_fibers = luigi.Parameter()
     synapse_density_json = luigi.Parameter()
+    n_total_chunks = luigi.Parameter(default=200)
     oversampling = luigi.FloatParameter(default=1.1)
     sigma = luigi.FloatParameter(default=240)
     source_region = luigi.Parameter(default='LGd')
@@ -160,10 +166,10 @@ class WriteProjectionConfig(luigi.Task):
     @property
     def atlas_dir(self):
         return json.loads(Path(self.circuit_config_path).read_text())['atlas']
-    
+
     def input(self):
         return self.requires[0].output()
-    
+
     def output(self):
         return Path(self.projection_dir) / 'config.yaml'
 
@@ -184,7 +190,7 @@ class WriteProjectionConfig(luigi.Task):
             'circuit_config': str(self.circuit_config_path),
             'layers': ['6', '5', '4', '3', '2', '1'],
             'regions': regions,
-            'n_total_chunks': 200,
+            'n_total_chunks': self.n_total_chunks,
             "atlas_path": self.atlas_dir,
             "projectionizer_version": "3.0.0.dev0",
             'oversampling': self.oversampling,
@@ -203,7 +209,7 @@ class WriteProjectionConfig(luigi.Task):
                 'density_params':
                 json.loads(Path(self.synapse_density_json).read_text())},
             # "WriteSonata": {"target_population": node_pop_name(self.target_region)},
-            
+
         }
         with open(config_path, 'w') as out:
             yaml.dump(config, out)
@@ -218,10 +224,11 @@ class ProjectionConnectome(luigi.Task):
     synapse_density_json = luigi.Parameter()
     oversampling = luigi.FloatParameter(default=1.1)
     sigma = luigi.FloatParameter(default=240)
+    n_total_chunks = luigi.Parameter(default=200)
     source_region = luigi.Parameter(default='LGd')
     target_region = luigi.Parameter(default='VISp')
     account = luigi.Parameter(default='proj148')
-    
+
     def requires(self):
         return (
             self.clone(WriteProjectionConfig)
@@ -231,7 +238,10 @@ class ProjectionConnectome(luigi.Task):
         return self.requires().output()
 
     def run(self):
-
+        print("Not complete?")
+        print(*((out, out.exists()) for out in self.output()))
+        if self.complete():
+            raise Exception("wtf?")
         projection_config = self.input()
         cmd = ["sbatch", f"--account={self.account}",
                "--output", str(projection_config.parent / 'slurm-%j.out'),
@@ -249,7 +259,7 @@ class ProjectionConnectome(luigi.Task):
         full_circ_config = json.loads(ccpath.read_text())
         proj_circ_config = {
             'version': 2,
-            'manifest': {'$BASE_DIR', str(ccpath.parent)},
+            'manifest': {'$BASE_DIR': str(ccpath.parent)},
             "node_sets_file": full_circ_config['node_sets_file'],
             'networks': {
                 'nodes': [
@@ -261,14 +271,15 @@ class ProjectionConnectome(luigi.Task):
                     {'edges_file': str(self.output()[1]),
                      'populations': {'projections': {'type': 'chemical'}}}
                 ]
-            }
+            },
+            'atlas': str(Path(self.circuit_config_path).parent.parent / '.atlas')
         }
         self.output()[2].write_text(json.dumps(proj_circ_config))
-                                                   
+
     def output(self):
         projection_path = Path(self.input()).parent
-        nodes = Path(projection_path) / 'projections-nodes.h5'
-        edges = Path(projection_path) / 'projections-edges.h5'
+        nodes = Path(projection_path) / 'projections' / 'projections-nodes.h5'
+        edges = Path(projection_path) / 'projections' / 'projections-edges.h5'
         config = Path(projection_path) / 'circuit_config.json'
         return nodes, edges, config
 
@@ -284,6 +295,7 @@ class ConcatShellCore(luigi.Task):
     source_region = luigi.Parameter(default='LGd')
     target_region = luigi.Parameter(default='VISp')
     account = luigi.Parameter(default='proj148')
+    structural = luigi.BoolParameter(default=False)
 
     @property
     def shell_fibers(self):
@@ -296,34 +308,137 @@ class ConcatShellCore(luigi.Task):
     @property
     def projection_dir(self):
         projd = Path(self.projections_dir)
+        if self.structural:
+            projd = projd / 'structural'
         projd.mkdir(exist_ok=True)
         return projd / f'os_{self.oversampling}_sig_{self.sigma}'
-    
+
     def requires(self):
         num_core, num_shell = get_core_shell_neurons('')
-        self.projection_dir.mkdir(exist_ok=True, parents=True)
-        return (
+
+        if self.structural:
+            projdir = self.projection_dir / 'structural'
+        else:
+            projdir = self.projection_dir
+        projdir.mkdir(exist_ok=True, parents=True)
+        if self.structural:
+            core_dens = pkg_resources.resource_filename(
+                    'circuits', 'projections_recipes/LGd-co__VISp__touch_density.json')
+            shell_dens = pkg_resources.resource_filename(
+                    'circuits', 'projections_recipes/LGd-sh__VISp__touch_density.json')
+            nchunks = 2000
+        else:
+            core_dens = pkg_resources.resource_filename(
+                    'circuits', 'projections_recipes/LGd-co__VISp__synapse_density.json')
+            shell_dens = pkg_resources.resource_filename(
+                    'circuits', 'projections_recipes/LGd-sh__VISp__synapse_density.json')
+            nchunks = 200
+
+        two = (
             self.clone(
                 ProjectionConnectome,
                 circuit_config_path=self.circuit_config_path,
-                projection_dir=self.projection_dir / 'core',
+                projection_dir=projdir / 'core',
                 fibers_path=self.core_fibers,
                 num_fibers=num_core,
-                synapse_density_json=pkg_resources.resource_filename(
-                    'circuits', 'projections_recipes/LGd-co__VISp__synapse_density.json')),
+                n_total_chunks=nchunks,
+                synapse_density_json=core_dens),
             self.clone(
                 ProjectionConnectome,
                 circuit_config_path=self.circuit_config_path,
-                projection_dir=self.projection_dir / 'shell',
+                projection_dir=projdir / 'shell',
                 fibers_path=self.shell_fibers,
                 num_fibers=num_shell,
-                synapse_density_json=pkg_resources.resource_filename(
-                    'circuits', 'projections_recipes/LGd-sh__VISp__synapse_density.json'))
+                n_total_chunks=nchunks,
+                synapse_density_json=shell_dens)
         )
+        print("Are reqs complete??")
+        print(two[0].complete(), two[1].complete())
+        return two
 
     def run(self):
-        pass
-                
+        # TODO: offload parquet/file creation to a script (can be a general purpose one)
+        #   that can be srun
+        
+        nodes, edges, circ_conf = self.output()
+        core, shell = (r.output()[2] for r in self.requires())
+        parq = self.projection_dir / 'parquet'
+        subprocess.run([f"srun --account={self.account} --mem=0 --time=10:00 python {str(CONCAT_SCRIPT)} {core} {shell} {self.shell_fibers} {self.core_fibers} {nodes} {parq}"],
+                       check=True,
+                       shell=True)
+        
+        subprocess.run([f"srun --account={self.account} --mem=0 --time=10:00  parquet2hdf5 {parq} {edges} LGd_neurons__VISp_neurons__chemical_synapse"],
+                       check=True,
+                       shell=True)
+
+        config = json.loads(core.read_text())
+
+        net_nodes = config['networks']['nodes'][1]
+        net_nodes['nodes_file'] = str(nodes)
+        net_nodes['populations']['LGd_neurons'] = net_nodes['populations'].pop('projections') 
+
+        net_edges = config['networks']['edges'][0]
+        net_edges['edges_file'] = str(edges)
+        net_edges['populations']['LGd_neurons__VISp_neurons__chemical_synapse'] = net_edges['populations'].pop('projections')
+
+        circ_conf.write_text(json.dumps(config, indent=4))
+ 
+    def output(self):
+        return self.projection_dir / 'nodes.h5', self.projection_dir / 'edges.h5', self.projection_dir / 'circuit_config.json'
+
+
+def concat_shell_core(core, shell, shell_fibers, core_fibers, nodes, parq: Path):
+    shell_circ = bp.Circuit(core)
+    core_circ = bp.Circuit(shell)
+    shell_fibers = pd.read_csv(shell_fibers)
+    core_fibers = pd.read_csv(core_fibers)
+    
+    shell_nodes = shell_circ.nodes['projections'].get()
+    shell_nodes[['l4x', 'l4y', 'l4z']] = shell_fibers[['l4x', 'l4y', 'l4z']]
+
+    core_nodes = core_circ.nodes['projections'].get()
+    core_nodes[['l4x', 'l4y', 'l4z']] = core_fibers[['l4x', 'l4y', 'l4z']]
+
+    sh_epop = shell_circ.edges['projections']
+    shell_edges = sh_epop.get(sh_epop.ids(), properties=sh_epop.property_names)
+
+    co_epop = core_circ.edges['projections']
+    core_edges = co_epop.get(co_epop.ids(), properties=co_epop.property_names)
+
+    core_nodes.index += len(shell_nodes)
+    core_edges['@source_node'] += len(shell_nodes)
+
+    LGd_nodes = pd.concat([shell_nodes, core_nodes])
+    LGd_edges = pd.concat([shell_edges, core_edges]).sort_values('@target_node')
+
+    region = pd.Series(['' for _ in range(len(LGd_nodes))])
+    region[:len(shell_nodes)] = 'LGd-sh'
+    region[len(shell_nodes):] = 'LGD-co'
+    LGd_nodes['region'] = region
+    LGd_nodes['mtype'] = 'TC'
+    LGd_nodes.index += 1
+    cc = CellCollection.from_dataframe(LGd_nodes)
+    cc.population_name = 'LGd_neurons'
+    cc.save_sonata(nodes)
+
+
+    if "edge_type_id" not in LGd_nodes.columns:
+        LGd_nodes['edge_type_id'] = 0
+
+    if parq.exists():
+        import shutil
+        shutil.rmtree(parq)
+    parq.mkdir()
+    LGd_edges.assign(edge_type_id= 0).rename(columns={
+        '@source_node': 'source_node_id',
+        '@target_node': 'target_node_id',
+    }).to_parquet(parq / 'edges.parquet')
+
+    create_parquet_metadata(
+        parq,
+        (pd.Series(range(len(LGd_nodes)), name='LGd_neurons'),
+         pd.Series(co_epop.target.ids(), name=co_epop.target.name)))
+
 
 class ProjectionParameterScan(luigi.Task):
     circuit_config_path = luigi.Parameter()
@@ -333,10 +448,10 @@ class ProjectionParameterScan(luigi.Task):
     values = luigi.ListParameter(
         default=[
             {'oversampling': os, 'sigma': sigma}
-            for os in 
-                [1.0, 2.5]#1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1, 2.2, 2.3, 2.4, 2.5]
+            for os in
+                [1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2]
             for sigma in
-                [90, 120, 240]# 150, 180, 210, 240]
+                [60, 90, 120, 180, 240]
         ])
 
     def requires(self):
@@ -350,6 +465,24 @@ class ProjectionParameterScan(luigi.Task):
                 sigma=values['sigma'])
 
 
+class StructuralProjection(luigi.Task):
+    circuit_config_path = luigi.Parameter()
+    source_region = luigi.Parameter(default='LGd')
+    target_region = luigi.Parameter(default='VISp')
+    sigma = luigi.FloatParameter()
+    account = luigi.Parameter(default='proj148')
+
+    def requires(self):
+        projdir = Path(self.circuit_config_path).parent.parent / 'projections'
+        projdir.mkdir(exist_ok=True)
+        yield self.clone(
+            ConcatShellCore,
+            structural=True,
+            projections_dir=projdir / edge_pop_name(self.source_region, self.target_region),
+            oversampling=1.0)
+
+
+
 # when we use projections to connect different regions
 # this will not be necessary. How to handle this?
 class AddNodeProperties(luigi.Task):
@@ -358,16 +491,16 @@ class AddNodeProperties(luigi.Task):
     source_region = luigi.Parameter()
     target_region = luigi.Parameter()
     projection_dir = luigi.Parameter()
-    
+
     def requires(self):
         return self.clone(ProjectionConnectome)
 
     def run(self):
         from shutil import copy
-        from voxcell import CellCollection                           
+        from voxcell import CellCollection
         properties = {'region': self.source_region}
         nodes_path = Path(self.projection_dir / 'projections' / "projections-nodes.h5")
-        
+
         coll = CellCollection.load_sonata(nodes_path)
         backup_path, nodes_path = self.output()
 

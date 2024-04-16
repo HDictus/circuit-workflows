@@ -78,6 +78,7 @@ def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output:
         pool = Pool()
         aff_edges = pool.map(_rewire_pathway_multi, args)
     print("Finished rewiring: concatenate and save")
+    aff_edges['edge_type_id'] = 0
     pd.concat(aff_edges).reset_index().drop(columns='source_mtype').rename(columns={
         '@source_node': 'source_node_id',
         '@target_node': 'target_node_id'}).to_parquet(output)

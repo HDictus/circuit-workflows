@@ -2,8 +2,8 @@
 #SBATCH --job-name=projections
 #SBATCH --nodes=1
 #SBATCH --time=24:00:00  # expected time + some safe margin
-#SBATCH --cpus-per-task=72
-#SBATCH --constraint=nvme
+
+#SBATCH --ntasks-per-node=1
 #SBATCH --mem=0
 #SBATCH --partition=prod
 #SBATCH --exclusive

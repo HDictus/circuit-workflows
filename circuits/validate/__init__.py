@@ -12,9 +12,12 @@ class RunValidation(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     validation_name = luigi.Parameter()
+
+    def initialize_model(self):
+        return bm.BBPCircuit(self.circuit_config_path)
     
     def run(self):
-        circuit_model = bm.BBPCircuit(self.circuit_config_path)
+        circuit_model = self.initialize_model()
         validation = getattr(ana.analyses, self.validation_name)
         report = validation(circuit_model)
         ana.io.save_result(report, self.output())
