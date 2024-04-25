@@ -17,5 +17,5 @@ OUTDIR=$2
 # Number of processes in parallel functions (OOM Error -> use less cores)
 PARALLEL_COUNT=32
 # module load unstable spatial-index
-projectionizer create-projections --resume -c $CONFIG -o $OUTDIR
+projectionizer create-projections -c $CONFIG -o $OUTDIR # --resume 
 

@@ -188,7 +188,7 @@ class AnalyzeNaturalImages(luigi.WrapperTask):
         return self.clone(
             simulation_analysis.NormalizedRates,
             analyzer_config_path=req.output()).output()
-
+    
     
 class _RunDriftingGratingsSimulation(luigi.Task):
 
@@ -634,3 +634,68 @@ class CircularGratings(luigi.WrapperTask):
 
 
 
+# TODO: should this be in VCA?
+class SingleGratingVClampIsyn(luigi.Task):
+
+    circuit_config_path = luigi.Parameter()
+
+    @property
+    def lgn_dir(self):
+        return json.loads(Path(self.circuit_config_path).read_text(encoding='utf8'))['lgn_model']
+
+    @property
+    def sim_path(self):
+        return Path(self.circuit_config_path).parent / 'simulations' / 'thalamocortical_calibration'
+    
+    def run(self):
+        from vision_analyses import terms
+        gen_sim_campaign_params=dict(
+            name="Single VClamp grating",
+            attrs={'blue_config_template': 'visual_stimulus_sonata.tmpl',
+                   'path_prefix': str(self.sim_path.parent.resolve()),
+                   "duration": 2500,
+                   "lgn_dir": self.lgn_dir,
+                   "lgn_population": "LGd_neurons",
+                   terms.VISUAL_STIMULUS: "drifting grating",
+                   terms.START_TIME: 500,
+                   terms.END_TIME: 2500,
+                   terms.SPATIAL_FREQUENCY: 0.04,
+                   terms.CONTRAST: 1,
+                   terms.ANGLE_AZIMUTH: 240,
+                   terms.ANGLE_ELEVATION: 120,
+                   terms.FRAME_RATE: 1000,
+                   terms.HORIZONTAL_RESOLUTION: 240,
+                   terms.VERTICAL_RESOLUTION: 120,
+                   terms.ORIENTATION: 0,
+                   terms.DRIFT_SPEED: 0.05},
+            coords={"Trial_num": [0]},
+            config_id=str(self.sim_path.name),
+            post_processors=["vision_analyses.post_processors.do"],
+            time="8:00:00",
+            exclusive=True,
+            module_archive="unstable",
+            modules="py-mpi4py py-bbp-workflow py-visual-cortex-analysis/0.2.3",
+            circuit_config_path=self.circuit_config_path,
+            cpus_per_task=1)
+
+        
+        cmd = [
+            "bbp-workflow",
+            "launch",
+            "--follow",
+            "bbp_workflow.sbo.sim.task",
+            "RunSimCampaign",
+            "--config=workflows/simulations.cfg",
+            # f"circuit-config-path={self.circuit_config_path}",
+            f"gen-sim-campaign-params='{json.dumps(gen_sim_campaign_params)}'",
+            f"FindDetailedCircuit-circuit-config-path={self.circuit_config_path}",
+        ]
+        # TODO: be consistent: should vision analyses determine sim path or not?
+        subprocess.run(" ".join(cmd), check=True, shell=True)
+
+    def output(self):
+        return self.sim_path / "0" / "simulation_config.json",
+
+    def complete(self):
+        return all(Path(str(o) + ".SUCCESS").exists() for o in self.output())
+    

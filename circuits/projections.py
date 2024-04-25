@@ -118,10 +118,10 @@ class ProjectionFibers(luigi.Task):
         dvs = atlas.load_data('direction-vectors')
         region = atlas.get_region_mask(self.target_region)
         halfwidth = region.shape[2] // 2
-        if self.hemisphere == 'left':
+        if self.hemisphere == 'right':
             region.raw[:, :, :halfwidth] = False
         else:
-            assert self.hemisphere == 'right'
+            assert self.hemisphere == 'left'
             region.raw[:, :, halfwidth:] = False
         l4 = atlas.get_region_mask("@.*4$")
         l4_region = np.logical_and(region.raw, l4.raw)
@@ -259,7 +259,7 @@ class ProjectionConnectome(luigi.Task):
         full_circ_config = json.loads(ccpath.read_text())
         proj_circ_config = {
             'version': 2,
-            'manifest': {'$BASE_DIR': str(ccpath.parent)},
+            'manifest': {'$BASE_DIR': str(ccpath.parent.parent)},
             "node_sets_file": full_circ_config['node_sets_file'],
             'networks': {
                 'nodes': [
@@ -363,11 +363,13 @@ class ConcatShellCore(luigi.Task):
         nodes, edges, circ_conf = self.output()
         core, shell = (r.output()[2] for r in self.requires())
         parq = self.projection_dir / 'parquet'
-        subprocess.run([f"srun --account={self.account} --mem=0 --time=10:00 python {str(CONCAT_SCRIPT)} {core} {shell} {self.shell_fibers} {self.core_fibers} {nodes} {parq}"],
+
+        
+        subprocess.run([f"srun --account={self.account} --mem=0 --time=1:00:00 python {str(CONCAT_SCRIPT)} {core} {shell} {self.shell_fibers} {self.core_fibers} {nodes} {parq}"],
                        check=True,
                        shell=True)
         
-        subprocess.run([f"srun --account={self.account} --mem=0 --time=10:00  parquet2hdf5 {parq} {edges} LGd_neurons__VISp_neurons__chemical_synapse"],
+        subprocess.run([f"srun --account={self.account} --mem=0 --time=1:00:00  parquet2hdf5 {parq} {edges} LGd_neurons__VISp_neurons__chemical_synapse"],
                        check=True,
                        shell=True)
 
@@ -388,34 +390,33 @@ class ConcatShellCore(luigi.Task):
 
 
 def concat_shell_core(core, shell, shell_fibers, core_fibers, nodes, parq: Path):
-    shell_circ = bp.Circuit(core)
-    core_circ = bp.Circuit(shell)
+    shell_circ = bp.Circuit(shell)
+    core_circ = bp.Circuit(core)
     shell_fibers = pd.read_csv(shell_fibers)
     core_fibers = pd.read_csv(core_fibers)
     
     shell_nodes = shell_circ.nodes['projections'].get()
     shell_nodes[['l4x', 'l4y', 'l4z']] = shell_fibers[['l4x', 'l4y', 'l4z']]
+    shell_nodes['region'] = 'LGd-sh'
 
     core_nodes = core_circ.nodes['projections'].get()
     core_nodes[['l4x', 'l4y', 'l4z']] = core_fibers[['l4x', 'l4y', 'l4z']]
+    core_nodes['region'] = 'LGd-co'
 
     sh_epop = shell_circ.edges['projections']
     shell_edges = sh_epop.get(sh_epop.ids(), properties=sh_epop.property_names)
+    print("shell loaded")
 
     co_epop = core_circ.edges['projections']
     core_edges = co_epop.get(co_epop.ids(), properties=co_epop.property_names)
+    print("core loaded")
 
     core_nodes.index += len(shell_nodes)
     core_edges['@source_node'] += len(shell_nodes)
 
     LGd_nodes = pd.concat([shell_nodes, core_nodes])
-    LGd_edges = pd.concat([shell_edges, core_edges]).sort_values('@target_node')
+    #LGd_edges = pd.concat([shell_edges, core_edges]).sort_values('@target_node')
 
-    region = pd.Series(['' for _ in range(len(LGd_nodes))])
-    region[:len(shell_nodes)] = 'LGd-sh'
-    region[len(shell_nodes):] = 'LGD-co'
-    LGd_nodes['region'] = region
-    LGd_nodes['mtype'] = 'TC'
     LGd_nodes.index += 1
     cc = CellCollection.from_dataframe(LGd_nodes)
     cc.population_name = 'LGd_neurons'
@@ -429,10 +430,14 @@ def concat_shell_core(core, shell, shell_fibers, core_fibers, nodes, parq: Path)
         import shutil
         shutil.rmtree(parq)
     parq.mkdir()
-    LGd_edges.assign(edge_type_id= 0).rename(columns={
+    core_edges.assign(edge_type_id= 0).rename(columns={
         '@source_node': 'source_node_id',
         '@target_node': 'target_node_id',
-    }).to_parquet(parq / 'edges.parquet')
+    }).to_parquet(parq / 'core.parquet')
+    shell_edges.assign(edge_type_id= 0).rename(columns={
+        '@source_node': 'source_node_id',
+        '@target_node': 'target_node_id',
+    }).to_parquet(parq / 'shell.parquet')
 
     create_parquet_metadata(
         parq,
@@ -449,9 +454,9 @@ class ProjectionParameterScan(luigi.Task):
         default=[
             {'oversampling': os, 'sigma': sigma}
             for os in
-                [1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2]
+                [1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 16] #[1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2]
             for sigma in
-                [60, 90, 120, 180, 240]
+                [10, 60, 120, 180, 200, 220, 230, 240] #[60, 90, 120, 180, 240]
         ])
 
     def requires(self):

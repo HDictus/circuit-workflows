@@ -96,9 +96,11 @@ class RewireToMtype(luigi.Task):
     post_mtype = luigi.Parameter()
     account = luigi.Parameter(default='proj148')
     edge_pop = luigi.Parameter(default="V1_neurons__V1_neurons__chemical_synapse") # TODO: shouldn't be necessary
+    # must be a task that outputs normalized firing rates
+    sim_correlation_task = luigi.TaskParameter(default=AnalyzeNaturalImages)
 
     def requires(self):
-        return self.clone(AnalyzeNaturalImages)
+        return self.clone(self.sim_correlation_task)
 
     def run(self):
         script = Path(__file__).parent / 'scripts' / 'run_pathway_rewiring.py'

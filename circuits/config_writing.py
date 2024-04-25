@@ -180,7 +180,7 @@ def create_s2f_calibration_dicts(bioname_path, region, hemisphere):
         {
             "experimental_syns_con": {
                 "bio_data": str(Path(bioname_path) / "s2f_data" /\
-                    "nsyn_per_connection_20160509_full.tsv"),
+                    "nsyn_per_connection_20240416.tsv"),
             }
         },
         {
