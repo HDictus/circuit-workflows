@@ -259,7 +259,7 @@ class ProjectionConnectome(luigi.Task):
         full_circ_config = json.loads(ccpath.read_text())
         proj_circ_config = {
             'version': 2,
-            'manifest': {'$BASE_DIR': str(ccpath.parent.parent)},
+            'manifest': {'$BASE_DIR': str(ccpath.parent)},
             "node_sets_file": full_circ_config['node_sets_file'],
             'networks': {
                 'nodes': [
@@ -454,9 +454,9 @@ class ProjectionParameterScan(luigi.Task):
         default=[
             {'oversampling': os, 'sigma': sigma}
             for os in
-                [1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 9, 10, 16] #[1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2]
+                [1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8, 10]
             for sigma in
-                [10, 60, 120, 180, 200, 220, 230, 240] #[60, 90, 120, 180, 240]
+                [80, 100, 120, 140, 160, 180]
         ])
 
     def requires(self):

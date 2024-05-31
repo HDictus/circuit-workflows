@@ -1,0 +1,14 @@
+reference:
+    author: Allen et al. 2019
+    psp_amplitude:
+        mean: -0.09938765066552
+        std: .nan
+pathway:
+    pre: L4_Sst
+    post: L5_EXC_it
+protocol:
+    record_dt: 0.1
+    hold_V: -70
+    t_stim: 800.0
+    t_stop: 900.0
+    post_ttx: false

@@ -6,11 +6,12 @@ import luigi
 
 import yaml
 from circuits import build
-from circuits.config_writing import create_s2f_calibration_dicts
+from circuits.config_writing import create_s2f_calibration_dicts, edge_pop_name, write_psp_simconfig
 
 
 S2F_SCRIPT = Path(__file__).parent / "bash_scripts" / 's2f.bash'
 PSP_SCRIPT = Path(__file__).parent / "bash_scripts" / 'launch_psp.bash'
+
 
 class WriteS2FCalibrationYaml(luigi.Task):
     """Write the yaml file for s2f calibration."""
@@ -94,23 +95,30 @@ class PSPCalibration(luigi.Task):
     def bioname_path(self):
         return Path(self.circuit_dir) / 'bioname'
 
-    # TODO: should be a parameter that defaults to this
+    # TODO: should be a parameter that defaults to this.
+    #  we should distinguish between calibration and validation
     @property
     def recipe_path(self):
         return Path(self.bioname_path) / 'psp-calibration'
     
     def output(self):
         return Path(self.circuit_dir) / 'psp-calibration'
-    
+
     def run(self):
+        self.output().mkdir(exist_ok=True)
+        write_psp_simconfig(
+            Path(self.circuit_dir) / 'sonata' / 'circuit_config.json',
+            self.output() / 'simulation_config.json')
         subprocess.run(
             ["bash",
-             PSP_SCRIPT.resolve(),
-             Path(self.circuit_dir).resolve(),
-             Path(self.recipe_path).resolve()],
+             str(PSP_SCRIPT.resolve()),
+             str(Path(self.circuit_dir).resolve()),
+             str(Path(self.recipe_path).resolve()),
+             edge_pop_name(self.region)],
             check=True
         )
         (self.output() / '_SUCCESS').write_text(' ')
 
     def complete(self):
         return (self.output() / '_SUCCESS').exists()
+

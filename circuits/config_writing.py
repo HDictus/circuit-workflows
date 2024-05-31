@@ -267,3 +267,25 @@ def write_blueconfig(circuit_config: Path, bioname: Path, blueconfig_path, regio
     configfile.parse_dict(oldstyle_config)
     with open(blueconfig_path, 'w') as cfgfile:
         cfgfile.write(str(configfile))
+
+
+def write_psp_simconfig(circuit_config: Path, sim_config_path: Path):
+    
+    base = {
+        "run": {
+            "tstop": 1000.0,
+            "dt": 0.025,
+            "random_seed": 12345
+        },
+        
+        "target_simulator": "NEURON",
+        "network": str(circuit_config.resolve()),
+        
+        "conditions": {
+            "randomize_gaba_rise_time": True
+        },
+        
+    }
+
+    sim_config_path.write_text(json.dumps(base, indent=4))
+    return sim_config_path

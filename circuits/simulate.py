@@ -212,7 +212,7 @@ class _RunDriftingGratingsSimulation(luigi.Task):
 
     @property
     def sim_path(self):
-        return Path(self.circuit_config_path).parent / 'simulations'/ 'debug' / 'drifting-gratings'
+        return Path(self.circuit_config_path).parent / 'simulations' / 'drifting-gratings'
 
     @property
     def stim_path(self):
@@ -234,7 +234,7 @@ class _RunDriftingGratingsSimulation(luigi.Task):
 class CreateDriftingGratingsAnalyzerConfig(luigi.Task):
 
     output_path = luigi.Parameter()
-    node_pop_name = luigi.Parameter(default='V1_neurons')
+    node_pop_name = luigi.Parameter(default='VISp_neurons')
     circuit_config_path = luigi.Parameter()
 
     def requires(self):
@@ -336,7 +336,7 @@ class _RunStaticGratingsSimulation(luigi.Task):
 
     @property
     def sim_path(self):
-        return Path(self.circuit_config_path).parent / 'simulations'/ 'debug' / 'static-gratings'
+        return Path(self.circuit_config_path).parent / 'simulations'/ 'static-gratings'
 
     @property
     def stim_path(self):
@@ -651,7 +651,7 @@ class SingleGratingVClampIsyn(luigi.Task):
         from vision_analyses import terms
         gen_sim_campaign_params=dict(
             name="Single VClamp grating",
-            attrs={'blue_config_template': 'visual_stimulus_sonata.tmpl',
+            attrs={'blue_config_template': 'visual_stimulus_nolocal_vclamp.tmpl',
                    'path_prefix': str(self.sim_path.parent.resolve()),
                    "duration": 2500,
                    "lgn_dir": self.lgn_dir,
@@ -698,4 +698,71 @@ class SingleGratingVClampIsyn(luigi.Task):
 
     def complete(self):
         return all(Path(str(o) + ".SUCCESS").exists() for o in self.output())
+    
+
+class GrayScreenSim(luigi.Task):
+
+    circuit_config_path = luigi.Parameter()
+
+    @property
+    def lgn_dir(self):
+        return json.loads(Path(self.circuit_config_path).read_text(encoding='utf8'))['lgn_model']
+
+    @property
+    def sim_path(self):
+        return Path(self.circuit_config_path).parent / 'simulations' / 'gray-screen'
+    
+    def run(self):
+        from vision_analyses import terms
+        dur = 3000
+        gen_sim_campaign_params=dict(
+            name="Gray",
+            attrs={'blue_config_template': 'visual_stimulus_sonata.tmpl',
+                   'path_prefix': str(self.sim_path.parent.resolve()),
+                   "duration": dur,
+                   "lgn_dir": self.lgn_dir,
+                   "lgn_population": "LGd_neurons",
+                   terms.VISUAL_STIMULUS: "drifting grating",
+                   terms.START_TIME: dur+1,
+                   terms.END_TIME: dur+1000,
+                   terms.SPATIAL_FREQUENCY: 0.04,
+                   terms.CONTRAST: 1,
+                   terms.ANGLE_AZIMUTH: 240,
+                   terms.ANGLE_ELEVATION: 120,
+                   terms.FRAME_RATE: 1000,
+                   terms.HORIZONTAL_RESOLUTION: 240,
+                   terms.VERTICAL_RESOLUTION: 120,
+                   terms.ORIENTATION: 0,
+                   terms.DRIFT_SPEED: 0.05},
+            coords={"Trial_num": [0]},
+            config_id=str(self.sim_path.name),
+            post_processors=["vision_analyses.post_processors.do"],
+            time="8:00:00",
+            exclusive=True,
+            module_archive="archive/2024-04",
+            modules="py-mpi4py py-bbp-workflow py-visual-cortex-analysis/0.2.3",
+            circuit_config_path=self.circuit_config_path,
+            cpus_per_task=1)
+
+        
+        cmd = [
+            "bbp-workflow",
+            "launch",
+            "--follow",
+            "bbp_workflow.sbo.sim.task",
+            "RunSimCampaign",
+            "--config=workflows/simulations.cfg",
+            # f"circuit-config-path={self.circuit_config_path}",
+            f"gen-sim-campaign-params='{json.dumps(gen_sim_campaign_params)}'",
+            f"FindDetailedCircuit-circuit-config-path={self.circuit_config_path}",
+        ]
+        # TODO: be consistent: should vision analyses determine sim path or not?
+        subprocess.run(" ".join(cmd), check=True, shell=True)
+
+    def output(self):
+        return self.sim_path / "0" / "simulation_config.json",
+
+    def complete(self):
+        return all(Path(str(o) + ".SUCCESS").exists() for o in self.output())
+
     

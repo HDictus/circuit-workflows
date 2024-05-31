@@ -30,6 +30,7 @@ setup(
         'bluebrain-models'
         'bluepy-configfile',
         'projectionizer>=3.0.0.dev0',
+        'psp-validation>=0.5.1.dev1'
     ],
     extras_require={"docs": ["sphinx", "sphinx-bluebrain-theme"]},
     project_urls={

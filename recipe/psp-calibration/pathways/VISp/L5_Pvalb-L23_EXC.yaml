@@ -1,0 +1,14 @@
+reference:
+    author: Allen et al. 2019
+    psp_amplitude:
+        mean: -1.2196446182203773
+        std: 1.2773990724309083
+pathway:
+    pre: L5_Pvalb
+    post: L23_EXC
+protocol:
+    record_dt: 0.1
+    hold_V: -70
+    t_stim: 800.0
+    t_stop: 900.0
+    post_ttx: false

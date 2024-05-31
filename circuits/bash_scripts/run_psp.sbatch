@@ -10,15 +10,15 @@
 #SBATCH --cpus-per-task=16
 
 module purge
-module load archive/2023-11
-module load neuron psp-validation
-
+module load unstable
+module load neurodamus-neocortex
+source .venv/bin/activate
 #module load neuron
 #source psp-env/bin/activate
 
-module load neurodamus-neocortex
+#module load neurodamus-neocortex
 
-CMD="psp -vv run --jobs $SLURM_CPUS_PER_TASK $@"
+CMD=".venv/bin/psp -vv run --jobs $SLURM_CPUS_PER_TASK $@"
 echo $CMD
 
 srun $CMD

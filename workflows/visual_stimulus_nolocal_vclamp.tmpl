@@ -18,7 +18,7 @@
         "LGNSpikes": {
             "input_type": "spikes",
             "spike_file": "lgn_spikes.h5",
-            "delay": 0,
+            "delay": 500,
             "duration": $duration,
             "module": "synapse_replay",
             "source": "$lgn_population",
@@ -34,22 +34,13 @@
         }
     },
     "reports": {
-        "i_syn": {
-            "cells": "VISp@left-central_column-300.0um",
-            "type": "synapse",
-            "variable_name": "ProbAMPANMDA_EMS.i",
-            "dt": 1,
-            "sections": "all",
-            "start_time": 500,
-            "end_time": $duration
-        },
 
         "soma_i": {
             "cells": "VISp@left-central_column-300.0um",
-            "type": "synapse",
-            "variable_name": "SEClamp.i",
+            "type": "summation",
+            "variable_name": "SEClamp",
             "dt": 1,
-            "sections": "all",
+            "sections": "soma",
             "start_time": 500,
             "end_time": $duration
         },
