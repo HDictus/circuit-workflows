@@ -71,7 +71,7 @@ def create_cluster_config(account):
     """Create a configuration specifying the resources to use for circuit building."""
     return {
         "__default__": {
-            "salloc": f"-A {account} -p prod_small --time=1:00:00 --mem=0"
+            "salloc": f"-A {account} -p prod_small --time=4:00:00 --mem=0"
         },
         "synthesize_morphologies": {
             "salloc": f"-A {account} -p prod -C clx --tasks-per-node 32 --mem 0 --time 8:00:00",

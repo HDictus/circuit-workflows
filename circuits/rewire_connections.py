@@ -77,9 +77,9 @@ def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output:
     else:
         pool = Pool()
         aff_edges = pool.map(_rewire_pathway_multi, args)
-    print("Finished rewiring: concatenate and save")
-    aff_edges['edge_type_id'] = 0
-    pd.concat(aff_edges).reset_index().drop(columns='source_mtype').rename(columns={
+    print("\n\n\n\nFinished rewiring: concatenate and save\n\n\n")
+    aff_edges = pd.concat(aff_edges)
+    aff_edges['edge_type_id'] = aff_edges.reset_index().drop(columns='source_mtype').rename(columns={
         '@source_node': 'source_node_id',
         '@target_node': 'target_node_id'}).to_parquet(output)
 
@@ -108,7 +108,9 @@ class RewireToMtype(luigi.Task):
         self.output().parent.parent.mkdir(exist_ok=True)
         self.output().parent.mkdir(exist_ok=True)
         cmd = (f'srun --account=proj148 --mem=0 --time=8:00:00 --exclusive --partition=prod python {script} ' +
-               f'{self.circuit_config_path} {self.struct_config_path} {self.post_mtype} {self.edge_pop} {self.output()} {normalized_rates}')
+               f'{self.circuit_config_path} {self.struct_config_path} {self.post_mtype} {self.edge_pop} {self.output()} {normalized_rates} ' +
+               f' &> {self.post_mtype}.log'
+        )
         print("running: ", cmd)
         subprocess.run(
             [cmd],
@@ -143,7 +145,7 @@ class RewireBasedOnRCorr(luigi.Task):
 
     @property
     def output_path(self):
-        return Path(self.circuit_config_path).parent / "rewiring"
+        return Path(self.circuit_config_path).parent / "rewiring_new"
     
     def output(self):
         return Path(self.output_path) / 'edges.h5', Path(self.output_path) / 'circuit_config.json'
