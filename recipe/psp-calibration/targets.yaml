@@ -47,9 +47,6 @@ L234_NBC:
   mtype: ["L23_NBC", "L4_NBC"]
   etype: dNAC
 
-L4_EXC:
-  layer: 4
-  synapse_class: EXC
 L4_SS:
   mtype: L4_SSC
 L4_FS:

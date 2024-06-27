@@ -1,6 +1,7 @@
 """Perform circuit calibration steps."""
 import subprocess
 from pathlib import Path
+import shutil
 
 import luigi
 
@@ -106,6 +107,10 @@ class PSPCalibration(luigi.Task):
 
     def run(self):
         self.output().mkdir(exist_ok=True)
+        data_path = self.output() / 'recipe'
+        if data_path.exists():
+            shutil.rmtree(data_path)
+        shutil.copytree(self.recipe_path, data_path)
         write_psp_simconfig(
             Path(self.circuit_dir) / 'sonata' / 'circuit_config.json',
             self.output() / 'simulation_config.json')
@@ -113,7 +118,7 @@ class PSPCalibration(luigi.Task):
             ["bash",
              str(PSP_SCRIPT.resolve()),
              str(Path(self.circuit_dir).resolve()),
-             str(Path(self.recipe_path).resolve()),
+             str(data_path.resolve()),
              edge_pop_name(self.region)],
             check=True
         )
@@ -121,4 +126,22 @@ class PSPCalibration(luigi.Task):
 
     def complete(self):
         return (self.output() / '_SUCCESS').exists()
+
+
+# these armplitudes for background noise are taken from SSCX simulations
+# specifically /gpfs/bbp.cscs.ch/project/proj83/scratch/simulations/visual_contrast/SSCx-Bio_M-20200805-hex0-DriftGratStim_Baseline_CondCa1p05FrProp0p3DepolRatio0p4_TCFix/sparsity=0.5/rate_bk=0.1/rate_max=10.0/seed=628462/BlueConfig
+# we scale them for our own calibration, to save time
+# maybe we can rerun things later with james' calibration
+RELATIVE_NOISE_MEAN_SD = {
+    "L1_INH": (2.3, 0.9),
+    "L23_EXC": (17.918, 7.167),
+    "L23_INH": (0.4, 0.16),
+    "L4_EXC": (8.609, 3443),
+    "L4_INH": (2.402, 0.961),
+    "L5_EXC": (15.916, 6.366),
+    "L5_INH": (3.804, 1.522),
+    "L6_EXC": (2.302, 0.921),
+    "L6_INH": (2.302, 0.921)
+}
+
 

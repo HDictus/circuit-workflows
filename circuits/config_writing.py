@@ -280,7 +280,6 @@ def write_psp_simconfig(circuit_config: Path, sim_config_path: Path):
         
         "target_simulator": "NEURON",
         "network": str(circuit_config.resolve()),
-        
         "conditions": {
             "randomize_gaba_rise_time": True
         },

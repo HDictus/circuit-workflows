@@ -2,7 +2,7 @@ reference:
     author: Allen et al. 2019
     psp_amplitude:
         mean: -0.4889590643032294
-        std: .nan
+        std: null
 pathway:
     pre: L6_Sst
     post: L6_EXC
