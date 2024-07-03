@@ -71,7 +71,7 @@ def create_cluster_config(account):
     """Create a configuration specifying the resources to use for circuit building."""
     return {
         "__default__": {
-            "salloc": f"-A {account} -p prod_small --time=4:00:00 --mem=0"
+            "salloc": f"-A {account} -p prod_small --time=2:00:00 --mem=0"
         },
         "synthesize_morphologies": {
             "salloc": f"-A {account} -p prod -C clx --tasks-per-node 32 --mem 0 --time 8:00:00",
@@ -143,21 +143,21 @@ def create_cluster_config(account):
             "salloc": f"-A {account} -p prod -C cpu -n64 --time 1:00:00 --mem 0"
         },
         "spykfunc_s2f": {
-            "salloc": f"-A {account} -p prod -C nvme -c 72 -N2 --exclusive --mem 0 --time 18:00:00"
+            "salloc": f"-A {account} -p prod -C nvme -c 72 -N8 --exclusive --mem 0 --time 18:00:00"
         },
         "spykfunc_s2s": {
-            "salloc": f"-A {account} -p prod -C nvme -N2 --exclusive --mem 0 --time 2:00:00"
+            "salloc": f"-A {account} -p prod -C nvme -N8 --exclusive --mem 0 --time 2:00:00"
         },
         "spatial_index_segment": {
             "jobname": "segment_index",
-            "salloc": f"-A {account} -p prod --constraint=cpu --time 12:00:00 -n 129 --mem 0 --exclusive"
+            "salloc": f"-A {account} -p prod --constraint=cpu --time 24:00:00 -n 257 --mem 0 --exclusive"
         },
-        "spatial_index_segment": {
+        "spatial_index_synapse": {
             "jobname": "synapse_index",
-            "salloc": f"-A {account} -p prod --constraint=cpu --time 12:00:00 -n 129 --mem 0 --exclusive"
+            "salloc": f"-A {account} -p prod --constraint=cpu --time 24:00:00 -n 129 --mem 0 --exclusive"
         },
         "parquet_to_sonata": {
-            "salloc": f"-A {account} -p prod -C cpu -n64 --time 1:00:00 --mem 0"
+            "salloc": f"-A {account} -p prod -C cpu -n64 --time 2:00:00 --mem 0"
         }
     }
 
