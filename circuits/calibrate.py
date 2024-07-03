@@ -117,7 +117,7 @@ class PSPCalibration(luigi.Task):
         subprocess.run(
             ["bash",
              str(PSP_SCRIPT.resolve()),
-             str(Path(self.circuit_dir).resolve()),
+             str(Path(self.output()).resolve()),
              str(data_path.resolve()),
              edge_pop_name(self.region)],
             check=True
@@ -126,6 +126,12 @@ class PSPCalibration(luigi.Task):
 
     def complete(self):
         return (self.output() / '_SUCCESS').exists()
+
+
+class PSPValidation(PSPCalibration):
+
+    def output(self):
+        return Path(self.circuit_dir) / 'psp-validation'
 
 
 # these armplitudes for background noise are taken from SSCX simulations
