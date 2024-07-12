@@ -24,10 +24,9 @@ setup(
         'voxcell',
         'circuit-build==5.2.0',
         'bluepysnap',
-        'emodel-generalization',
         'bbp-workflow-cli',
         'pyminicli',
-        'bluebrain-models'
+        'bluebrain-models',
         'bluepy-configfile',
         'projectionizer>=3.0.0.dev0',
         'psp-validation>=0.5.1.dev1'

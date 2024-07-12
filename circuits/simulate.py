@@ -94,7 +94,7 @@ class CreateNaturalImagesAnalyzerConfig(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     output_path = luigi.Parameter()
-    node_pop_name = luigi.Parameter(default='V1_neurons')
+    node_pop_name = luigi.Parameter(default='Visp_neurons')
 
     def requires(self):
         return self.clone(_RunNaturalImagesSimulation)
@@ -358,7 +358,7 @@ class _RunStaticGratingsSimulation(luigi.Task):
 class CreateStaticGratingsAnalyzerConfig(luigi.Task):
 
     output_path = luigi.Parameter()
-    node_pop_name = luigi.Parameter(default='V1_neurons')
+    node_pop_name = luigi.Parameter(default='Visp_neurons')
     circuit_config_path = luigi.Parameter()
 
     def requires(self):
@@ -673,7 +673,7 @@ class SingleGratingVClampIsyn(luigi.Task):
             post_processors=["vision_analyses.post_processors.do"],
             time="8:00:00",
             exclusive=True,
-            module_archive="unstable",
+            module_archive="archive/2024-02",
             modules="py-mpi4py py-bbp-workflow py-visual-cortex-analysis/0.2.3",
             circuit_config_path=self.circuit_config_path,
             cpus_per_task=1)
@@ -765,4 +765,153 @@ class GrayScreenSim(luigi.Task):
     def complete(self):
         return all(Path(str(o) + ".SUCCESS").exists() for o in self.output())
 
+
+class _DepScanSim(luigi.Task):
+
+    circuit_config_path = luigi.Parameter()
+
+    @property
+    def lgn_dir(self):
+        return json.loads(Path(self.circuit_config_path).read_text(encoding='utf8'))['lgn_model']
+
+    @property
+    def sim_path(self):
+        return Path(self.circuit_config_path).parent / 'simulations' / 'dep-scan'
+
+
+    def run(self):
+        from vision_analyses import terms
+        dur = 3000
+        gen_sim_campaign_params=dict(
+            name="dep-scan",
+            attrs={'blue_config_template': 'visual_stimulus_depscan.tmpl',
+                   'path_prefix': str(self.sim_path.parent.resolve()),
+                   "duration": dur,
+                   "lgn_dir": self.lgn_dir,
+                   "lgn_population": "LGd_neurons",
+                   terms.VISUAL_STIMULUS: "drifting grating",
+                   terms.START_TIME: dur+1,
+                   terms.END_TIME: dur+1000,
+                   terms.SPATIAL_FREQUENCY: 0.04,
+                   terms.CONTRAST: 1,
+                   terms.ANGLE_AZIMUTH: 240,
+                   terms.ANGLE_ELEVATION: 120,
+                   terms.FRAME_RATE: 1000,
+                   terms.HORIZONTAL_RESOLUTION: 240,
+                   terms.VERTICAL_RESOLUTION: 120,
+                   terms.ORIENTATION: 0,
+                   terms.DRIFT_SPEED: 0.05},
+            coords={"Trial_num": [0],
+                    "noise_amp": [5, 10, 15, 20, 25, 30, 35, 40, 45, 50],
+                    "ca": [1.0, 1.1, 1.2],},
+            config_id=str(self.sim_path.name),
+            post_processors=["vision_analyses.post_processors.do"],
+            time="8:00:00",
+            exclusive=True,
+            module_archive="archive/2024-04",
+            modules="py-mpi4py py-bbp-workflow py-visual-cortex-analysis/0.2.3",
+            circuit_config_path=self.circuit_config_path,
+            cpus_per_task=1)
+        cmd = [
+            "bbp-workflow",
+            "launch",
+            "--follow",
+            "bbp_workflow.sbo.sim.task",
+            "RunSimCampaign",
+            "--config=workflows/simulations.cfg",
+            # f"circuit-config-path={self.circuit_config_path}",
+            f"gen-sim-campaign-params='{json.dumps(gen_sim_campaign_params)}'",
+            f"FindDetailedCircuit-circuit-config-path={self.circuit_config_path}",
+        ]
+        # TODO: be consistent: should vision analyses determine sim path or not?
+        subprocess.run(" ".join(cmd), check=True, shell=True)
+
+
+    def output(self):
+        return self.sim_path / "0" / "simulation_config.json",
+
+    def complete(self):
+        return all(Path(str(o) + ".SUCCESS").exists() for o in self.output())
+
+
+class CreateDepScanAnalyzerConfig(luigi.Task):
+
+    circuit_config_path = luigi.Parameter()
+    output_path = luigi.Parameter()
+    node_pop_name = luigi.Parameter(default='VISp_neurons')
+
+    def requires(self):
+        return self.clone(_DepScanSim)
+
+    def input(self):
+        return self.requires().output()[0].parent.parent / 'config.json'
+
+    def run(self):
+        sim_config_path = self.input()
+        etl_path = self.input().parent / 'etl'
+        etl_path.mkdir(exist_ok=True)
+        # TODO: window parameters should come from the stimulus, or at least be based on values
+        #   passed for its generation OR loaded from the config
+        duration = json.loads(sim_config_path.read_text(encoding='utf8'))['attrs']['duration']
+        # 200ms presentation for each image
+        image_dur = 200 # ms
+        config = {
+            'version': 3,
+            'simulation_campaign': str(sim_config_path),
+            'output': 'output',
+            'analysis': {
+                'spikes': {
+                    'extraction': {
+                        'neuron_classes': {
+                            self.node_pop_name: {
+                                "population": self.node_pop_name},
+                            },
+                        'report': {'type': 'spikes'},
+                        'windows': {
+                            f'gray': {'bounds': [500, duration]}
+                        },
+                        'limit': None,
+                        'node_set': 'VISp@left-central_column-300.0um'
+                    },
+                    "features": [
+                        {'type': 'multi',
+                         'groupby': ['simulation_id', 'circuit_id', 'neuron_class', 'window'],
+                         'function': 'blueetl.external.bnac.calculate_features.calculate_features_multi',
+                         'params': {'export_all_neurons': True}}
+                    ]
+                }
+            }
+        }
+        self.output().write_text(json.dumps(config, indent=4))
     
+    def output(self):
+        return Path(self.output_path)
+
+    def complete(self):
+        return self.output().exists()
+
+
+    
+class DepScan(luigi.WrapperTask):
+
+    circuit_config_path = luigi.Parameter()
+
+    def requires(self):
+        req = self.clone(
+            CreateDepScanAnalyzerConfig,
+            output_path=self.analyzer_config_path)
+        if req.complete():
+            return (
+                req,
+                self.clone(
+                    simulation_analysis.SampledPSTH,
+                    analyzer_config_path=self.analyzer_config_path),
+                self.clone(
+                    simulation_analysis.RasterPlot,
+                    analyzer_config_path=self.analyzer_config_path,)
+            )
+        return req
+
+    @property
+    def analyzer_config_path(self):
+        return Path(self.circuit_config_path).parent / "simulations" / "dep-scan" / "etl" / "config.json"

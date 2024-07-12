@@ -454,7 +454,7 @@ class ProjectionParameterScan(luigi.Task):
         default=[
             {'oversampling': os, 'sigma': sigma}
             for os in
-                [1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8, 10]
+                [1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 8, 10]
             for sigma in
                 [80, 100, 120, 140, 160, 180]
         ])

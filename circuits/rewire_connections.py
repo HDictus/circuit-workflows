@@ -95,7 +95,7 @@ class RewireToMtype(luigi.Task):
     output_path = luigi.Parameter()
     post_mtype = luigi.Parameter()
     account = luigi.Parameter(default='proj148')
-    edge_pop = luigi.Parameter(default="V1_neurons__V1_neurons__chemical_synapse") # TODO: shouldn't be necessary
+    edge_pop = luigi.Parameter(default="VISp_neurons__VISp_neurons__chemical_synapse") # TODO: shouldn't be necessary
     # must be a task that outputs normalized firing rates
     sim_correlation_task = luigi.TaskParameter(default=AnalyzeNaturalImages)
 
@@ -130,7 +130,7 @@ class RewireBasedOnRCorr(luigi.Task):
     struct_config_path = luigi.Parameter()
     pathways = luigi.ListParameter(default=[])
     account = luigi.Parameter(default='proj148')
-    edge_pop = luigi.Parameter(default="V1_neurons__V1_neurons__chemical_synapse") # TODO: shouldn't be necessary
+    edge_pop = luigi.Parameter(default="VISp_neurons__VISp_neurons__chemical_synapse") # TODO: shouldn't be necessary
     
     def requires(self):
         pathways = _default_pathways(self)
@@ -331,7 +331,7 @@ class ValidateRcorrRewiring(luigi.Task):
         return self.requires().output()
 
     def output_path(self):
-        return Path(self.require().output()[0]).parent
+        return Path(self.requires().output()[0]).parent
 
     def output(self):
         return Path(self.output_path()) / "validation_report"

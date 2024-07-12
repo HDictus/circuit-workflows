@@ -28,8 +28,8 @@ class _SimAnalyzerTask(luigi.Task):
         analyzer.spikes.calculate_features()
         return analyzer
 
-NODE_POP = 'V1_neurons' # LMAO, necessary until we update to support new bluepy
-EDGE_POP = 'V1_neurons__V1_neurons__chemical_synapse'
+NODE_POP = 'VISp_neurons' # LMAO, necessary until we update to support new bluepy
+EDGE_POP = 'VISp_neurons__VISp_neurons__chemical_synapse'
 
 
 def all_mtypes(path):
