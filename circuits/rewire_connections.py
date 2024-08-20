@@ -31,11 +31,14 @@ DELAY_MODEL = {
 }
 
 
-def _group_source(edges_table, normalized_rates, struct_table, pid=0):
+def _group_source(edges_table, activity, struct_table, pid=0):
     tot = len(edges_table['source_mtype'].unique())
-    activity = _load_activity(normalized_rates)
+    grped = struct_table.groupby('source_mtype')
     for source_mtype, prev_edges in edges_table.groupby('source_mtype'):
-        pathway_struct = struct_table.etl.q({'source_mtype': source_mtype})
+        try:
+            pathway_struct = grped.get_group(source_mtype)
+        except KeyError:
+            continue
         if len(prev_edges) > 0:
             yield activity, prev_edges, pathway_struct, DELAY_MODEL
 
@@ -58,6 +61,19 @@ def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output:
     edges = bp.Circuit(circuit_config).edges[edge_pop]
     struct = bp.Circuit(struct_config).edges[edge_pop]
     tgt_nodes = edges.source.ids({'mtype': post_mtype})
+    aff_edges = []
+    chunk_size = 1000
+    for chunk in np.array_split(tgt_nodes, max(1, len(tgt_nodes)//chunk_size)):
+        aff_edges = _rewire_to_tgids(edges, struct, chunk, normalized_rates, output, parallel, pid)
+    print("\n\n\n\nFinished rewiring: concatenate and save\n\n\n")
+    aff_edges = pd.concat(aff_edges).sort_values(['@target_node', '@source_node'])
+    aff_edges['edge_type_id'] = 0
+    aff_edges.reset_index().drop(columns='source_mtype').rename(columns={
+        '@source_node': 'source_node_id',
+        '@target_node': 'target_node_id'}).to_parquet(output)
+
+
+def _rewire_to_tgids(edges, struct, tgt_nodes, normalized_rates, output, parallel, pid):
     edges_table = edges.afferent_edges(tgt_nodes, properties=allproperties(edges))
     if len(edges_table) == 0:
         _empty(output).touch()
@@ -67,22 +83,20 @@ def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output:
     assert all(np.isin(edges_table['@target_node'], tgt_nodes))
     assert all(np.isin(struct_table['@target_node'], tgt_nodes))
     mtypes = edges.source.get(properties=['mtype'])['mtype']
-
     edges_table['source_mtype'] = mtypes[edges_table['@source_node']].values
     struct_table['source_mtype'] = mtypes[struct_table['@source_node']].values
+
     print("grouping")
-    args = _group_source(edges_table, normalized_rates, struct_table, pid=pid)
+    activity =_load_activity(normalized_rates)
+    args = _group_source(edges_table, activity, struct_table, pid=pid)
+    del struct_table
+    del edges_table
     if not parallel:
         aff_edges = [_rewire_pathway(*a) for a in args]
     else:
-        pool = Pool()
+        pool = Pool(32)
         aff_edges = pool.map(_rewire_pathway_multi, args)
-    print("\n\n\n\nFinished rewiring: concatenate and save\n\n\n")
-    aff_edges = pd.concat(aff_edges)
-    aff_edges['edge_type_id'] = aff_edges.reset_index().drop(columns='source_mtype').rename(columns={
-        '@source_node': 'source_node_id',
-        '@target_node': 'target_node_id'}).to_parquet(output)
-
+    return aff_edges
 
 def allproperties(edges):
     return list(edges.property_names)
@@ -155,14 +169,14 @@ class RewireBasedOnRCorr(luigi.Task):
         from connectome_manipulator.connectome_manipulation.converters import parquet_to_sonata
         out_edges, out_config = self.output()
         nodes = (_nodes_to_series(edges.source), _nodes_to_series(edges.target))
-        parquet_to_sonata(
-            Path(self.output_path) / 'parquet',
-            out_edges,
-            nodes,
-            'hh',
-            keep_parquet=True,
-            population_name=self.edge_pop
-        )
+        #parquet_to_sonata(
+        #    Path(self.output_path) / 'parquet',
+        #    out_edges,
+        #    nodes,
+        #    'hh',
+        #    keep_parquet=True,
+        #    population_name=self.edge_pop
+        #)
         config = json.loads(Path(self.circuit_config_path).read_text())
         config['networks']['edges'][0]['edges_file'] = str(out_edges)
         prev_base = Path(config['manifest']['$BASE_DIR'])

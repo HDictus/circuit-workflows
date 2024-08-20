@@ -29,6 +29,7 @@ class DownloadImageNette(luigi.Task):
 class CreateNaturalImagesStimulus(luigi.Task):
 
     stimulus_path = luigi.Parameter()
+    n_images = luigi.IntParameter(default=20)
 
     def requires(self):
         return DownloadImageNette(data_path=self.data_path)
@@ -40,7 +41,8 @@ class CreateNaturalImagesStimulus(luigi.Task):
         return cache_path / 'imagenette'
     
     def run(self):
-        stimulus_dict = vision_analyses.stimuli.natural_images.create(imagenette=self.data_path)
+        stimulus_dict = vision_analyses.stimuli.natural_images.create(
+            n=self.n_images, imagenette=self.data_path)
         vision_analyses.stimulus_io.save_stimulus(stimulus_dict, self.output())
 
     def output(self):
@@ -55,9 +57,12 @@ class CreateNaturalImagesStimulus(luigi.Task):
 class _RunNaturalImagesSimulation(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
-
+    n_sims = luigi.IntParameter(default=4)
+    
     def requires(self):
-        return CreateNaturalImagesStimulus(stimulus_path=self.stim_path)
+        return (
+            CreateNaturalImagesStimulus(stimulus_path=stim_path)
+            for stim_path in self.stim_paths)
 
     def run(self):
         # TODO: write config task
@@ -70,7 +75,7 @@ class _RunNaturalImagesSimulation(luigi.Task):
             "--config=workflows/simulations.cfg",
             f"circuit-config-path={self.circuit_config_path}",
             f"FindDetailedCircuit-circuit-config-path={self.circuit_config_path}",
-            f"stimulus-path={self.stim_path}",
+            f'stimulus-paths=\'{json.dumps(self.stim_paths)}\'',
             f"sim-path={self.sim_path}"]
         print("running command:", *cmd)
         subprocess.run(" ".join(cmd), shell=True, check=True)
@@ -80,8 +85,8 @@ class _RunNaturalImagesSimulation(luigi.Task):
         return Path(self.circuit_config_path).parent / 'simulations' / 'natural-images'
 
     @property
-    def stim_path(self):
-        return self.sim_path / "stimulus"
+    def stim_paths(self):
+        return [str(self.sim_path / f"stimulus{i}") for i in range(self.n_sims)]
     
     def output(self):
         return self.sim_path / "0" / "simulation_config.json",
@@ -94,7 +99,7 @@ class CreateNaturalImagesAnalyzerConfig(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     output_path = luigi.Parameter()
-    node_pop_name = luigi.Parameter(default='Visp_neurons')
+    node_pop_name = luigi.Parameter(default='VISp_neurons')
 
     def requires(self):
         return self.clone(_RunNaturalImagesSimulation)
@@ -358,7 +363,7 @@ class _RunStaticGratingsSimulation(luigi.Task):
 class CreateStaticGratingsAnalyzerConfig(luigi.Task):
 
     output_path = luigi.Parameter()
-    node_pop_name = luigi.Parameter(default='Visp_neurons')
+    node_pop_name = luigi.Parameter(default='VISp_neurons')
     circuit_config_path = luigi.Parameter()
 
     def requires(self):
@@ -442,7 +447,9 @@ def _get_RF_mode(circuit_config):
     config = json.loads(Path(circuit_config).read_text(encoding='utf8'))
     cortex_rfs = pd.read_csv(
         Path(config['lgn_model']) / 'cortex-rfs.csv')
-    retinotopy = cortex_rfs[[
+    import bluepysnap as bp
+    cells = bp.Circuit(circuit_config).nodes['VISp_neurons'].ids("VISp@left-central_column-300.0um")
+    retinotopy = cortex_rfs.iloc[cells][[
         vision_analyses.terms.ANGLE_AZIMUTH,
         vision_analyses.terms.ANGLE_ELEVATION]].values
     hist2d, xbins, ybins = np.histogram2d(*retinotopy.transpose(), 4)
@@ -468,8 +475,9 @@ class CreateCircularGratingsStimulus(luigi.Task):
     circuit_config_path = luigi.Parameter()
 
     def run(self):
-        center_posn = _get_RF_mode(self.circuit_config_path)
+        center_ele, center_azi = _get_RF_mode(self.circuit_config_path)
         # values here taken to mimic the mode of the values used in Self et al. 2014
+        print(center_azi, center_ele)
         for stim_center, stim_surround, output_path in self._iter_sims():
             general_params = {
                 vision_analyses.terms.FRAME_RATE: 20,
@@ -485,7 +493,7 @@ class CreateCircularGratingsStimulus(luigi.Task):
                 vision_analyses.terms.ORIENTATION: 0
             }
             stimulus = vision_analyses.stimuli.circular_grating.center_surround(
-                center_posn, 
+                (center_azi, center_ele), 
                 general_params
             )
             # TODO: add to vca - automatically on stimulus save
@@ -553,7 +561,7 @@ class _RunCircularGratingsSim(luigi.Task):
 class CreateCircularGratingsAnalyzerConfig(luigi.Task):
 
     output_path = luigi.Parameter()
-    node_pop_name = luigi.Parameter(default='V1_neurons')
+    node_pop_name = luigi.Parameter(default='VISp_neurons')
     circuit_config_path = luigi.Parameter()
             
 
@@ -594,7 +602,7 @@ class CreateCircularGratingsAnalyzerConfig(luigi.Task):
                             'stimulus': {'bounds': [500, 1000]}
                         },
                         'limit': None,
-                        'node_set': None
+                        'node_set': "VISp@left-central_column-300.0um"
                     },
                     "features": [
                         {'type': 'multi',
@@ -628,6 +636,17 @@ class CircularGratings(luigi.WrapperTask):
             )
         return req
 
+    def complete(self):
+        return False
+        return (
+            self.clone(
+                simulation_analysis.SampledPSTH,
+                analyzer_config_path=self.analyzer_config_path).complete()
+            and self.clone(
+                simulation_analysis.RasterPlot,
+                analyzer_config_path=self.analyzer_config_path).complete()
+        )
+    
     @property
     def analyzer_config_path(self):
         return Path(self.circuit_config_path).parent / "simulations" / "circular-gratings" / "etl" / "config.json"

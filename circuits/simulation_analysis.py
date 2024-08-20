@@ -46,15 +46,44 @@ class NormalizedRates(_SimAnalyzerTask):
     """
 
     def run(self):
-        with self._load_analyzer() as analyzer:
-            rates_df = analyzer.spikes.features.by_gid.df.reset_index()
-        sorted = rates_df.set_index(
-            ['gid', 'simulation_id', 'window']
-        )['mean_firing_rates_per_second'].sort_index()
-        mean = sorted.groupby('gid').mean()
-        std = sorted.groupby('gid').std()
-        centered = sorted - mean
+        # with self._load_analyzer() as analyzer:
+        #     rates_df = analyzer.spikes.features.by_gid.df.reset_index()
+        # sorted = rates_df.set_index(
+        #     ['gid', 'simulation_id', 'window']
+        # )['mean_firing_rates_per_second'].sort_index()
+        path = Path(self.analyzer_config_path)
+        with (
+                MultiAnalyzer.from_config(
+                    json.loads(path.read_text()),
+                    self.cache_path)
+        ) as analyzer:
+            spikes = analyzer.spikes.repo.spikes.df.groupby(['gid', 'simulation_id', 'window'])
+            windows = analyzer.spikes.repo.windows.df
+            
+        print("got spikes, calculating rates")
+        duration = windows.iloc[0]['duration']
+        rate =  (spikes['time'].count() / duration).sort_index()
+        rate.name = 'rate'
+
+        print("adding missing zero rates")
+        rate_reset = rate.reset_index()
+        allgids, allsims, allwins = (
+            range(rate_reset['gid'].max() + 10), # TODO: not robust
+            rate_reset['simulation_id'].unique(),
+            rate_reset['window'].unique()
+        )
+        full_index = pd.MultiIndex.from_product(
+            (allgids, allsims, allwins),
+            names=['gid', 'simulation_id', 'window'])
+        # rate[full_index.difference(rate.index)] = 0
+        rate = rate.reindex(full_index, fill_value=0)
+        print("got rates, normalizing")
+        grp_by_gid = rate.reset_index().groupby('gid')['rate']
+        mean = grp_by_gid.mean()
+        std = grp_by_gid.std()
+        centered = rate - mean
         normalized = (centered / std)
+        print("normalized, saving")
         pd.DataFrame({'rate': normalized}).reset_index().to_feather(self.output())
 
     def complete(self):
