@@ -159,7 +159,7 @@ class RewireBasedOnRCorr(luigi.Task):
 
     @property
     def output_path(self):
-        return Path(self.circuit_config_path).parent / "rewiring_new"
+        return Path(self.circuit_config_path).parent / "rewiring_by_tgid_max_rcorr_full_field"
     
     def output(self):
         return Path(self.output_path) / 'edges.h5', Path(self.output_path) / 'circuit_config.json'
@@ -169,14 +169,14 @@ class RewireBasedOnRCorr(luigi.Task):
         from connectome_manipulator.connectome_manipulation.converters import parquet_to_sonata
         out_edges, out_config = self.output()
         nodes = (_nodes_to_series(edges.source), _nodes_to_series(edges.target))
-        #parquet_to_sonata(
-        #    Path(self.output_path) / 'parquet',
-        #    out_edges,
-        #    nodes,
-        #    'hh',
-        #    keep_parquet=True,
-        #    population_name=self.edge_pop
-        #)
+        parquet_to_sonata(
+           Path(self.output_path) / 'parquet',
+           out_edges,
+           nodes,
+           'hh',
+           keep_parquet=True,
+           population_name=self.edge_pop
+        )
         config = json.loads(Path(self.circuit_config_path).read_text())
         config['networks']['edges'][0]['edges_file'] = str(out_edges)
         prev_base = Path(config['manifest']['$BASE_DIR'])

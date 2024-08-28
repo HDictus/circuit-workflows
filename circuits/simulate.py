@@ -480,12 +480,12 @@ class CreateCircularGratingsStimulus(luigi.Task):
         print(center_azi, center_ele)
         for stim_center, stim_surround, output_path in self._iter_sims():
             general_params = {
-                vision_analyses.terms.FRAME_RATE: 20,
-                vision_analyses.terms.END_TIME: 1000,
+                vision_analyses.terms.FRAME_RATE: 500,
+                vision_analyses.terms.END_TIME: 2000,
                 vision_analyses.terms.START_TIME: 500,
                 vision_analyses.terms.SPATIAL_FREQUENCY: 0.05,
                 vision_analyses.terms.DRIFT_SPEED: 24/1000,
-                vision_analyses.terms.CONTRAST: 0.8,
+                vision_analyses.terms.CONTRAST: 1.0,
                 vision_analyses.terms.ANGLE_AZIMUTH: 240,
                 vision_analyses.terms.ANGLE_ELEVATION: 160,
                 vision_analyses.terms.STIM_CENTER_SIZE: stim_center,
@@ -493,7 +493,7 @@ class CreateCircularGratingsStimulus(luigi.Task):
                 vision_analyses.terms.ORIENTATION: 0
             }
             stimulus = vision_analyses.stimuli.circular_grating.center_surround(
-                (center_azi, center_ele), 
+                (0, 60),
                 general_params
             )
             # TODO: add to vca - automatically on stimulus save
