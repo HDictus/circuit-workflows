@@ -1,7 +1,7 @@
 import luigi
 from importlib import resources
 from pathlib import Path
-from circuits.simulation_analysis import synapses_per_connection, pathway_edges, all_mtypes
+from circuits.simulation_analysis import synapses_per_connection, pathway_edges, all_cell_types
 import circuits.simulation_analysis as analyze
 from connectome_manipulator.connectome_manipulation.manipulation.conn_correlation import\
     _rewire_based_on_rcorr, _determine_structurally_viable, _calculate_response_correlation, _load_activity
@@ -31,10 +31,9 @@ DELAY_MODEL = {
 }
 
 
-def _group_source(edges_table, activity, struct_table, pid=0):
-    tot = len(edges_table['source_mtype'].unique())
-    grped = struct_table.groupby('source_mtype')
-    for source_mtype, prev_edges in edges_table.groupby('source_mtype'):
+def _group_source(edges_table, activity, struct_table):
+    grped = struct_table.groupby('source_type')
+    for source_mtype, prev_edges in edges_table.groupby('source_type'):
         try:
             pathway_struct = grped.get_group(source_mtype)
         except KeyError:
@@ -42,11 +41,11 @@ def _group_source(edges_table, activity, struct_table, pid=0):
         if len(prev_edges) > 0:
             yield activity, prev_edges, pathway_struct, DELAY_MODEL
 
-def _rewire_pathway(activity, prev_edges, struct_edges, delay_model):
+def _rewire_pathway(activity, prev_edges, struct_edges, delay_model, structural_constraint):
     n_appositions = _determine_structurally_viable(struct_edges, prev_edges)
     rcorr = _calculate_response_correlation(activity, n_appositions.index)
     return _rewire_based_on_rcorr(
-        prev_edges, rcorr, n_appositions, delay_model, struct_edges)
+        prev_edges, rcorr, n_appositions, delay_model, struct_edges, structural_constraint=structural_constraint)
         
 def _rewire_pathway_multi(args):
     return _rewire_pathway(*args)
@@ -56,24 +55,37 @@ def _empty(output_path):
     return output_path.parent / (output_path.name + '.empty')
 
 
-def rewire_to_mtype(circuit_config, struct_config, post_mtype, edge_pop, output: Path, normalized_rates, parallel=True, pid=0):
+def rewire_to_type(circuit_config, struct_config, post_type, pre_types, edge_pop, output: Path, normalized_rates, structural_constraint, parallel=True):
+    assert structural_constraint in ("min", "max")
     print("starting")
+    post_type = json.loads(post_type)
+    pre_types = json.loads(pre_types)
     edges = bp.Circuit(circuit_config).edges[edge_pop]
     struct = bp.Circuit(struct_config).edges[edge_pop]
-    tgt_nodes = edges.source.ids({'mtype': post_mtype})
-    aff_edges = []
+    tgt_nodes = edges.target.ids(post_type)
+    pre_type_series = pd.concat([
+        pd.Series(num, index=edges.source.ids(pre_type))
+                  for num, pre_type in enumerate(pre_types)], axis=0)
     chunk_size = 1000
-    for chunk in np.array_split(tgt_nodes, max(1, len(tgt_nodes)//chunk_size)):
-        aff_edges = _rewire_to_tgids(edges, struct, chunk, normalized_rates, output, parallel, pid)
+    chunks = np.array_split(tgt_nodes, max(1, len(tgt_nodes)//chunk_size))
+    if parallel:
+        args = [
+            (edges, struct, chunk, normalized_rates, output, pre_type_series, structural_constraint) for chunk in chunks]
+        pool = Pool(72)
+        aff_edges = pool.map(_rewire_to_tgids_multi, args)
+    else:
+        aff_edges = []
+        for chunk in chunks:
+            aff_edges.append(_rewire_to_tgids(edges, struct, chunk, normalized_rates, output, pre_type_series, structural_constraint))
     print("\n\n\n\nFinished rewiring: concatenate and save\n\n\n")
     aff_edges = pd.concat(aff_edges).sort_values(['@target_node', '@source_node'])
     aff_edges['edge_type_id'] = 0
-    aff_edges.reset_index().drop(columns='source_mtype').rename(columns={
+    aff_edges.reset_index().drop(columns='source_type').rename(columns={
         '@source_node': 'source_node_id',
         '@target_node': 'target_node_id'}).to_parquet(output)
 
 
-def _rewire_to_tgids(edges, struct, tgt_nodes, normalized_rates, output, parallel, pid):
+def _rewire_to_tgids(edges, struct, tgt_nodes, normalized_rates, output, pre_types, structural_constraint):
     edges_table = edges.afferent_edges(tgt_nodes, properties=allproperties(edges))
     if len(edges_table) == 0:
         _empty(output).touch()
@@ -82,32 +94,37 @@ def _rewire_to_tgids(edges, struct, tgt_nodes, normalized_rates, output, paralle
     print("restricted")
     assert all(np.isin(edges_table['@target_node'], tgt_nodes))
     assert all(np.isin(struct_table['@target_node'], tgt_nodes))
-    mtypes = edges.source.get(properties=['mtype'])['mtype']
-    edges_table['source_mtype'] = mtypes[edges_table['@source_node']].values
-    struct_table['source_mtype'] = mtypes[struct_table['@source_node']].values
+    
+    edges_table['source_type'] = pre_types[edges_table['@source_node']].values
+    struct_table['source_type'] = pre_types[struct_table['@source_node']].values
 
     print("grouping")
     activity =_load_activity(normalized_rates)
-    args = _group_source(edges_table, activity, struct_table, pid=pid)
+    args = _group_source(edges_table, activity, struct_table)
     del struct_table
     del edges_table
-    if not parallel:
-        aff_edges = [_rewire_pathway(*a) for a in args]
-    else:
-        pool = Pool(32)
-        aff_edges = pool.map(_rewire_pathway_multi, args)
-    return aff_edges
+
+    aff_edges = [_rewire_pathway(*(a + (structural_constraint,))) for a in args]
+
+    return pd.concat(aff_edges)
+
+
+def _rewire_to_tgids_multi(args):
+    return _rewire_to_tgids(*args)
+
 
 def allproperties(edges):
     return list(edges.property_names)
 
 
-class RewireToMtype(luigi.Task):
+class RewireToType(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
     output_path = luigi.Parameter()
-    post_mtype = luigi.Parameter()
+    post_type = luigi.Parameter()
+    pre_types = luigi.Parameter()
+    structural_constraint = luigi.Parameter()
     account = luigi.Parameter(default='proj148')
     edge_pop = luigi.Parameter(default="VISp_neurons__VISp_neurons__chemical_synapse") # TODO: shouldn't be necessary
     # must be a task that outputs normalized firing rates
@@ -116,14 +133,17 @@ class RewireToMtype(luigi.Task):
     def requires(self):
         return self.clone(self.sim_correlation_task)
 
+    def filename(self):
+        return f"to-{list(self.post_type.values())[0]}-{self.structural_constraint}"
+    
     def run(self):
         script = Path(__file__).parent / 'scripts' / 'run_pathway_rewiring.py'
         normalized_rates = self.requires().output()
         self.output().parent.parent.mkdir(exist_ok=True)
         self.output().parent.mkdir(exist_ok=True)
-        cmd = (f'srun --account=proj148 --mem=0 --time=8:00:00 --exclusive --partition=prod python {script} ' +
-               f'{self.circuit_config_path} {self.struct_config_path} {self.post_mtype} {self.edge_pop} {self.output()} {normalized_rates} ' +
-               f' &> {self.post_mtype}.log'
+        cmd = (f'srun --account=proj148 --mem=0 --time=24:00:00 --exclusive --partition=prod python {script} ' +
+               f'{self.circuit_config_path} {self.struct_config_path} \'{json.dumps(self.post_type)}\' \'{json.dumps(self.pre_types)}\' {self.edge_pop} {self.output()} {normalized_rates} {self.structural_constraint}' +
+               f' &> {self.filename()}.log'
         )
         print("running: ", cmd)
         subprocess.run(
@@ -132,34 +152,38 @@ class RewireToMtype(luigi.Task):
             check=True)
 
     def output(self):
-        return Path(self.output_path / "parquet") / f'to-{self.post_mtype}.parquet'
+        return Path(self.output_path / "parquet") / f'{self.filename()}.parquet'
         
     def complete(self):
         return self.output().exists() or _empty(self.output()).exists()
-            
+
 
 class RewireBasedOnRCorr(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    pathways = luigi.ListParameter(default=[])
+    pathway_type = luigi.Parameter(default='mtype')
+    structural_constraint = luigi.Parameter(default='min')
     account = luigi.Parameter(default='proj148')
     edge_pop = luigi.Parameter(default="VISp_neurons__VISp_neurons__chemical_synapse") # TODO: shouldn't be necessary
     
     def requires(self):
         pathways = _default_pathways(self)
-        pathways = pd.DataFrame(pathways, columns=['pre', 'post'])
+        pathways_pre = pd.DataFrame([pathway[0] for pathway in pathways])
+        pathways_post = pd.DataFrame([pathway[1] for pathway in pathways])
         return (
             self.clone(
-                RewireToMtype,
-                post_mtype=post,
+                RewireToType,
+                post_type={self.pathway_type: post},
+                pre_types=[dict(**p) for _, p in pre.iterrows()],
+                structural_constraint=self.structural_constraint,
                 output_path=self.output_path)
-            for pid, (post, pre) in enumerate(pathways.groupby('post')['pre'])
+            for post, pre in pathways_pre.groupby(pathways_post[self.pathway_type])
         )
 
     @property
     def output_path(self):
-        return Path(self.circuit_config_path).parent / "rewiring_by_tgid_max_rcorr_full_field"
+        return Path(self.circuit_config_path).parent / f"rewiring_by_{self.pathway_type}_struct{self.structural_constraint}"
     
     def output(self):
         return Path(self.output_path) / 'edges.h5', Path(self.output_path) / 'circuit_config.json'
@@ -214,15 +238,16 @@ def _plot_pathway_histograms(x, y, hue):
 def _pathway_parameters(pathway):
     pre, post = pathway
     return {ana.terms.COLUMN_RADIUS: 100,
-            ana.terms.PRESYNAPTIC + ana.terms.MTYPE: pre,
-            ana.terms.POSTSYNAPTIC + ana.terms.MTYPE: post}
+            ana.terms.PRESYNAPTIC + ana.terms.MTYPE: pre['mtype'],
+            ana.terms.POSTSYNAPTIC + ana.terms.MTYPE: pos['mtype']}
 
 
 class VerifyRewiredNsyn(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    pathways = luigi.ListParameter([])
+    pathway_type = luigi.Parameter()
+    structural_constraint = luigi.Parameter()
     account=luigi.Parameter(default='proj148')
 
     def requires(self):
@@ -255,18 +280,17 @@ class VerifyRewiredNsyn(luigi.Task):
         return self.output().exists()
 
         
-def _default_pathways(obj):
-    if len(obj.pathways) == 0:
-        mtypes = all_mtypes(obj.circuit_config_path)
-        return [(pre_mt, post_mt) for pre_mt in mtypes for post_mt in mtypes]
-    return obj.pathways
+def _default_pathways(obj): 
+    mtypes = all_cell_types(obj.circuit_config_path, obj.pathway_type)
+    return [({obj.pathway_type: pre_mt}, {obj.pathway_type: post_mt}) for pre_mt in mtypes for post_mt in mtypes]
 
 
 class VerifyRewiredConn(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    pathways = luigi.ListParameter([])
+    pathway_type = luigi.Parameter()
+    structural_constraint = luigi.Parameter()
     account=luigi.Parameter(default='proj148')
 
     def requires(self):
@@ -320,7 +344,8 @@ class VerifyRewired(luigi.WrapperTask):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    pathways = luigi.ListParameter(default=[])
+    pathway_type = luigi.Parameter()
+    structural_constraint = luigi.Parameter()
     account=luigi.Parameter(default='proj148')
 
     def requires(self):

@@ -32,9 +32,9 @@ NODE_POP = 'VISp_neurons' # LMAO, necessary until we update to support new bluep
 EDGE_POP = 'VISp_neurons__VISp_neurons__chemical_synapse'
 
 
-def all_mtypes(path):
-    mtypes = bp.Circuit(path).nodes[NODE_POP].get(properties=['mtype'])
-    return mtypes['mtype'].unique()
+def all_cell_types(path, type='mtype'):
+    mtypes = bp.Circuit(path).nodes[NODE_POP].get(properties=[type])
+    return mtypes[type].unique()
 
 
 class NormalizedRates(_SimAnalyzerTask):
