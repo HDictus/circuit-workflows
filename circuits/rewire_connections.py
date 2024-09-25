@@ -10,7 +10,7 @@ import subprocess
 from multiprocessing import Pool
 import json
 from tqdm.contrib.itertools import product
-import tqdm as tqdm
+from tqdm import tqdm
 import bluepysnap as bp
 import pandas as pd
 import numpy as np
@@ -60,27 +60,34 @@ def rewire_to_type(circuit_config, struct_config, post_type, pre_types, edge_pop
     print("starting")
     post_type = json.loads(post_type)
     pre_types = json.loads(pre_types)
+    print("loading circuits")
     edges = bp.Circuit(circuit_config).edges[edge_pop]
     struct = bp.Circuit(struct_config).edges[edge_pop]
+    print("identifying node types")
     tgt_nodes = edges.target.ids(post_type)
     pre_type_series = pd.concat([
         pd.Series(num, index=edges.source.ids(pre_type))
                   for num, pre_type in enumerate(pre_types)], axis=0)
-    chunk_size = 1000
+    chunk_size = 500
     chunks = np.array_split(tgt_nodes, max(1, len(tgt_nodes)//chunk_size))
-    if parallel:
+    print("prepared, parallelize")
+    if False:
         args = [
             (edges, struct, chunk, normalized_rates, output, pre_type_series, structural_constraint) for chunk in chunks]
+        print(len(args), "chunks")
         pool = Pool(72)
-        aff_edges = pool.map(_rewire_to_tgids_multi, args)
+        aff_edges = [e for e in tqdm(pool.imap(_rewire_to_tgids_multi, args, chunksize=72))]
     else:
         aff_edges = []
-        for chunk in chunks:
+        for chunk in tqdm(chunks):
             aff_edges.append(_rewire_to_tgids(edges, struct, chunk, normalized_rates, output, pre_type_series, structural_constraint))
     print("\n\n\n\nFinished rewiring: concatenate and save\n\n\n")
-    aff_edges = pd.concat(aff_edges).sort_values(['@target_node', '@source_node'])
+    del chunks
+    del tgt_nodes
+    del pre_type_series
+    aff_edges = pd.concat(aff_edges).sort_values(['@target_node', '@source_node']).drop(columns='source_type').reset_index()
     aff_edges['edge_type_id'] = 0
-    aff_edges.reset_index().drop(columns='source_type').rename(columns={
+    aff_edges.reset_index().rename(columns={
         '@source_node': 'source_node_id',
         '@target_node': 'target_node_id'}).to_parquet(output)
 
@@ -104,7 +111,7 @@ def _rewire_to_tgids(edges, struct, tgt_nodes, normalized_rates, output, pre_typ
     del struct_table
     del edges_table
 
-    aff_edges = [_rewire_pathway(*(a + (structural_constraint,))) for a in args]
+    aff_edges = Pool().map(_rewire_pathway_multi, [(a + (structural_constraint,)) for a in args])
 
     return pd.concat(aff_edges)
 
@@ -141,7 +148,7 @@ class RewireToType(luigi.Task):
         normalized_rates = self.requires().output()
         self.output().parent.parent.mkdir(exist_ok=True)
         self.output().parent.mkdir(exist_ok=True)
-        cmd = (f'srun --account=proj148 --mem=0 --time=24:00:00 --exclusive --partition=prod python {script} ' +
+        cmd = (f'srun --account=proj148 --mem=0 --time=8:00:00 --exclusive --partition=prod python {script} ' +
                f'{self.circuit_config_path} {self.struct_config_path} \'{json.dumps(self.post_type)}\' \'{json.dumps(self.pre_types)}\' {self.edge_pop} {self.output()} {normalized_rates} {self.structural_constraint}' +
                f' &> {self.filename()}.log'
         )
@@ -239,7 +246,7 @@ def _pathway_parameters(pathway):
     pre, post = pathway
     return {ana.terms.COLUMN_RADIUS: 100,
             ana.terms.PRESYNAPTIC + ana.terms.MTYPE: pre['mtype'],
-            ana.terms.POSTSYNAPTIC + ana.terms.MTYPE: pos['mtype']}
+            ana.terms.POSTSYNAPTIC + ana.terms.MTYPE: post['mtype']}
 
 
 class VerifyRewiredNsyn(luigi.Task):

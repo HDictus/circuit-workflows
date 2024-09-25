@@ -821,10 +821,64 @@ class _DepScanSim(luigi.Task):
                    terms.ORIENTATION: 0,
                    terms.DRIFT_SPEED: 0.05},
             coords={"Trial_num": [0],
-                    "noise_amp": [5, 10, 15, 20, 25, 30, 35, 40, 45, 50],
-                    "ca": [1.0, 1.1, 1.2],},
+                    "noise_amp": [40, 45, 50, 55, 60, 80, 100], #[5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 80, 100],
+                    "ca": [1.0],},
             config_id=str(self.sim_path.name),
             post_processors=["vision_analyses.post_processors.do"],
+            time="8:00:00",
+            exclusive=True,
+            module_archive="archive/2024-04",
+            modules="py-mpi4py py-bbp-workflow py-visual-cortex-analysis/0.2.3",
+            circuit_config_path=self.circuit_config_path,
+            cpus_per_task=1)
+        cmd = [
+            "bbp-workflow",
+            "launch",
+            "--follow",
+            "bbp_workflow.sbo.sim.task",
+            "RunSimCampaign",
+            "--config=workflows/simulations.cfg",
+            # f"circuit-config-path={self.circuit_config_path}",
+            f"gen-sim-campaign-params='{json.dumps(gen_sim_campaign_params)}'",
+            f"FindDetailedCircuit-circuit-config-path={self.circuit_config_path}",
+        ]
+        # TODO: be consistent: should vision analyses determine sim path or not?
+        subprocess.run(" ".join(cmd), check=True, shell=True)
+
+
+    def output(self):
+        return self.sim_path / "0" / "simulation_config.json",
+
+    def complete(self):
+        return all(Path(str(o) + ".SUCCESS").exists() for o in self.output())
+
+
+class _NoConnDepScan(luigi.Task):
+
+    circuit_config_path = luigi.Parameter()
+
+    @property
+    def lgn_dir(self):
+        return json.loads(Path(self.circuit_config_path).read_text(encoding='utf8'))['lgn_model']
+
+    @property
+    def sim_path(self):
+        return Path(self.circuit_config_path).parent / 'simulations' / 'blank-dep-scan'
+
+
+    def run(self):
+        from vision_analyses import terms
+        dur = 500
+        gen_sim_campaign_params=dict(
+            name="blank-dep-scan",
+            attrs={'blue_config_template': 'empty_depscan.tmpl',
+                   'path_prefix': str(self.sim_path.parent.resolve()),
+                   "duration": dur},
+            coords={"Trial_num": [0],
+                    "noise_amp": list(range(10, 150, 10)),
+                    "noise_var": list(range(5, 100, 5)),
+                    "ca": [1.0],},
+            config_id=str(self.sim_path.name),
             time="8:00:00",
             exclusive=True,
             module_archive="archive/2024-04",
@@ -857,10 +911,11 @@ class CreateDepScanAnalyzerConfig(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     output_path = luigi.Parameter()
+    depscan_task = luigi.TaskParameter(default=_DepScanSim)
     node_pop_name = luigi.Parameter(default='VISp_neurons')
 
     def requires(self):
-        return self.clone(_DepScanSim)
+        return self.clone(self.depscan_task)
 
     def input(self):
         return self.requires().output()[0].parent.parent / 'config.json'
@@ -914,6 +969,7 @@ class CreateDepScanAnalyzerConfig(luigi.Task):
 class DepScan(luigi.WrapperTask):
 
     circuit_config_path = luigi.Parameter()
+    depscan_task = luigi.TaskParameter(default=_DepScanSim)
 
     def requires(self):
         req = self.clone(
