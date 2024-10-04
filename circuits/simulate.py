@@ -800,7 +800,7 @@ class _DepScanSim(luigi.Task):
 
     def run(self):
         from vision_analyses import terms
-        dur = 3000
+        dur = 2000
         gen_sim_campaign_params=dict(
             name="dep-scan",
             attrs={'blue_config_template': 'visual_stimulus_depscan.tmpl',
@@ -809,8 +809,8 @@ class _DepScanSim(luigi.Task):
                    "lgn_dir": self.lgn_dir,
                    "lgn_population": "LGd_neurons",
                    terms.VISUAL_STIMULUS: "drifting grating",
-                   terms.START_TIME: dur+1,
-                   terms.END_TIME: dur+1000,
+                   terms.START_TIME: 500,
+                   terms.END_TIME: dur,
                    terms.SPATIAL_FREQUENCY: 0.04,
                    terms.CONTRAST: 1,
                    terms.ANGLE_AZIMUTH: 240,
@@ -821,9 +821,10 @@ class _DepScanSim(luigi.Task):
                    terms.ORIENTATION: 0,
                    terms.DRIFT_SPEED: 0.05},
             coords={"Trial_num": [0],
-                    "noise_amp": [40, 45, 50, 55, 60, 80, 100], #[5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 80, 100],
+                    "depol_mean": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], #40, 45, 50, 55, 60, 80, 100], #[5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 80, 100],
                     "ca": [1.0],},
             config_id=str(self.sim_path.name),
+            param_processors=['ou_std_from_ro.ou'],
             post_processors=["vision_analyses.post_processors.do"],
             time="8:00:00",
             exclusive=True,

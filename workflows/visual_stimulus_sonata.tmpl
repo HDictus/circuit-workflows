@@ -51,93 +51,195 @@
         }
     ],
 
-
     "inputs": {
-        "L23EXC": {
-            "module": "noise",
-            "mean_percent": 20,
-            "variance": 0.001,
+        "L23_EXC_ou": {
+            "input_type": "conductance",
             "delay": 0,
-            "duration": $duration,
-            "input_type": "current_clamp",
-            "node_set": "L23_EXC"
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 14.0,
+            "sd_percent": 5.6000000000000005,
+            "node_set": "L23_EXC",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
         },
-        "L4EXC": {
-            "module": "noise",
-            "mean_percent": 10,
-            "variance": 0.001,
+        "L23_Vip_ou": {
+            "input_type": "conductance",
             "delay": 0,
-            "duration": $duration,
-            "input_type": "current_clamp",
-            "node_set": "L4_EXC"
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 14.0,
+            "sd_percent": 5.6000000000000005,
+            "node_set": "L23_Vip",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
         },
-       "L5EXC": {
-            "module": "noise",
-            "mean_percent": 15,
-            "variance": 0.001,
+        "L23_Lamp5_ou": {
+            "input_type": "conductance",
             "delay": 0,
-            "duration": $duration,
-            "input_type": "current_clamp",
-            "node_set": "L5_EXC"
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 14.0,
+            "sd_percent": 5.6000000000000005,
+            "node_set": "L23_Lamp5",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
         },
-         
-        "L6EXC": {
-            "module": "noise",
-            "mean_percent": 25,
-            "variance": 0.001,
+        "L23_Sst_ou": {
+            "input_type": "conductance",
             "delay": 0,
-            "duration": $duration,
-            "input_type": "current_clamp",
-            "node_set": "L6_EXC"
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 14.0,
+            "sd_percent": 5.6000000000000005,
+            "node_set": "L23_Sst",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
         },
- 
-        "L1INH": {
-            "module": "noise",
-            "mean_percent": 20,
-            "variance": 0.001,
+        "L4_EXC_ou": {
+            "input_type": "conductance",
             "delay": 0,
-            "duration": $duration,
-            "input_type": "current_clamp",
-            "node_set": "L1_INH"
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 11.0,
+            "sd_percent": 4.4,
+            "node_set": "L4_EXC",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
         },
-        "L23INH": {
-            "module": "noise",
-            "mean_percent": 20,
-            "variance": 0.001,
+        "L4_Vip_ou": {
+            "input_type": "conductance",
             "delay": 0,
-            "duration": $duration,
-            "input_type": "current_clamp",
-            "node_set": "L23_INH"
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 11.0,
+            "sd_percent": 4.4,
+            "node_set": "L4_Vip",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
         },
-        "L4INH": {
-            "module": "noise",
-            "mean_percent": 10,
-            "variance": 0.001,
+        "L4_Lamp5_ou": {
+            "input_type": "conductance",
             "delay": 0,
-            "duration": $duration,
-            "input_type": "current_clamp",
-            "node_set": "L4_INH"
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 11.0,
+            "sd_percent": 4.4,
+            "node_set": "L4_Lamp5",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
         },
-        "L5INH": {
-            "module": "noise",
-            "mean_percent": 10,
-            "variance": 0.001,
+        "L4_Sst_ou": {
+            "input_type": "conductance",
             "delay": 0,
-            "duration": $duration,
-            "input_type": "current_clamp",
-            "node_set": "L5_INH"
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 11.0,
+            "sd_percent": 4.4,
+            "node_set": "L4_Sst",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
         },
-        "L6INH": {
-            "module": "noise",
-            "mean_percent": 20,
-            "variance": 0.001,
+        "L5_EXC_ou": {
+            "input_type": "conductance",
             "delay": 0,
-            "duration": $duration,
-            "input_type": "current_clamp",
-            "node_set": "L6_INH"
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 10.0,
+            "sd_percent": 4.0,
+            "node_set": "L5_EXC",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
         },
-
-
+        "L5_Vip_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 10.0,
+            "sd_percent": 4.0,
+            "node_set": "L5_Vip",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L5_Lamp5_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 10.0,
+            "sd_percent": 4.0,
+            "node_set": "L5_Lamp5",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L5_Sst_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 10.0,
+            "sd_percent": 4.0,
+            "node_set": "L5_Sst",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L6_EXC_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 15.0,
+            "sd_percent": 6.0,
+            "node_set": "L6_EXC",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L6_Vip_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 15.0,
+            "sd_percent": 6.0,
+            "node_set": "L6_Vip",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L6_Lamp5_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 15.0,
+            "sd_percent": 6.0,
+            "node_set": "L6_Lamp5",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L6_Sst_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 15.0,
+            "sd_percent": 6.0,
+            "node_set": "L6_Sst",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L1_Lamp5_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": 14.0,
+            "sd_percent": 5.6000000000000005,
+            "node_set": "L1_Lamp5",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        
         "LGNSpikes": {
             "input_type": "spikes",
             "spike_file": "lgn_spikes.h5",
