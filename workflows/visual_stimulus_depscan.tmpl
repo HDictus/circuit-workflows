@@ -2,7 +2,7 @@
     "version": 1,
     "network": "$circuit_config",
     "target_simulator": "CORENEURON",
-    "node_set": "All",
+    "node_set": "SM-center-500um",
     "run": {
         "dt": 0.025,
         "forward_skip": 5001,
@@ -53,16 +53,236 @@
 
 
     "inputs": {
-        "NoiseAll": {
+        "L23_Pvalb_ou": {
             "input_type": "conductance",
-            "module": "relative_ornstein_uhlenbeck",
             "delay": 0,
-            "duration": $duration,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean_fs,
+            "sd_percent": $depol_std_fs,
+            "node_set": "L23_Pvalb",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L23_EXC_ou": {
+            "input_type": "conductance",
+            "delay": 0,
             "reversal": 0,
             "tau": 2.7,
             "mean_percent": $depol_mean,
             "sd_percent": $depol_std,
-            "node_set": "All"
+            "node_set": "L23_EXC",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L23_Vip_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L23_Vip",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L23_Lamp5_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L23_Lamp5",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L23_Sst_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L23_Sst",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L4_Pvalb_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean_fs,
+            "sd_percent": $depol_std_fs,
+            "node_set": "L4_Pvalb",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L4_EXC_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L4_EXC",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L4_Vip_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L4_Vip",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L4_Lamp5_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L4_Lamp5",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L4_Sst_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L4_Sst",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L5_Pvalb_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean_fs,
+            "sd_percent": $depol_std_fs,
+            "node_set": "L5_Pvalb",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L5_EXC_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L5_EXC",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L5_Vip_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L5_Vip",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L5_Lamp5_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L5_Lamp5",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L5_Sst_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L5_Sst",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L6_Pvalb_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean_fs,
+            "sd_percent": $depol_std_fs,
+            "node_set": "L6_Pvalb",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L6_EXC_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L6_EXC",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L6_Vip_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L6_Vip",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L6_Lamp5_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L6_Lamp5",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L6_Sst_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L6_Sst",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
+        },
+        "L1_Lamp5_ou": {
+            "input_type": "conductance",
+            "delay": 0,
+            "reversal": 0,
+            "tau": 2.7,
+            "mean_percent": $depol_mean,
+            "sd_percent": $depol_std,
+            "node_set": "L1_Lamp5",
+            "module": "relative_ornstein_uhlenbeck",
+            "duration": $duration
         },
         "LGNSpikes": {
             "input_type": "spikes",
@@ -75,7 +295,7 @@
     },
     "reports": {
         "soma_v": {
-            "cells": "VISp@left-central_column-300.0um",
+            "cells": "SM-center-300um",
             "type": "compartment",
             "variable_name": "v",
             "dt": 1,

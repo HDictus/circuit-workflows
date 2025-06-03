@@ -4,7 +4,7 @@ from pathlib import Path
 from circuits.simulation_analysis import synapses_per_connection, pathway_edges, all_cell_types
 import circuits.simulation_analysis as analyze
 from connectome_manipulator.connectome_manipulation.manipulation.conn_correlation import\
-    _rewire_based_on_rcorr, _determine_structurally_viable, _calculate_response_correlation, _load_activity
+    _rewire_based_on_rcorr, _collapse_connections, _calculate_response_correlation, _load_activity
 from circuits.simulate import AnalyzeNaturalImages
 import subprocess
 from multiprocessing import Pool
@@ -61,8 +61,6 @@ def rewire_to_type(circuit_config, struct_config, post_type, pre_types, edge_pop
     post_type = json.loads(post_type)
     pre_types = json.loads(pre_types)
     print("loading circuits")
-    edges = bp.Circuit(circuit_config).edges[edge_pop]
-    struct = bp.Circuit(struct_config).edges[edge_pop]
     print("identifying node types")
     tgt_nodes = edges.target.ids(post_type)
     pre_type_series = pd.concat([
@@ -71,16 +69,12 @@ def rewire_to_type(circuit_config, struct_config, post_type, pre_types, edge_pop
     chunk_size = 500
     chunks = np.array_split(tgt_nodes, max(1, len(tgt_nodes)//chunk_size))
     print("prepared, parallelize")
-    if False:
-        args = [
-            (edges, struct, chunk, normalized_rates, output, pre_type_series, structural_constraint) for chunk in chunks]
-        print(len(args), "chunks")
-        pool = Pool(72)
-        aff_edges = [e for e in tqdm(pool.imap(_rewire_to_tgids_multi, args, chunksize=72))]
-    else:
-        aff_edges = []
-        for chunk in tqdm(chunks):
-            aff_edges.append(_rewire_to_tgids(edges, struct, chunk, normalized_rates, output, pre_type_series, structural_constraint))
+
+    args = [
+        (edges, struct, chunk, normalized_rates, output, pre_type_series, structural_constraint) for chunk in chunks]
+    print(len(args), "chunks")
+    pool = Pool(72)
+    aff_edges = [e for e in tqdm(pool.imap(_rewire_to_tgids_multi, args, chunksize=72))]
     print("\n\n\n\nFinished rewiring: concatenate and save\n\n\n")
     del chunks
     del tgt_nodes
@@ -92,7 +86,22 @@ def rewire_to_type(circuit_config, struct_config, post_type, pre_types, edge_pop
         '@target_node': 'target_node_id'}).to_parquet(output)
 
 
-def _rewire_to_tgids(edges, struct, tgt_nodes, normalized_rates, output, pre_types, structural_constraint):
+shmem = {}
+def rewire_to_tgids(circuit_config, struct_config, fromgid, togid, edge_pop, output, normalized_rates, nsyn_table, node_type, parallel=True):
+    tgt_nodes = list(range(int(fromgid), int(togid)+1))
+    edges = bp.Circuit(circuit_config).edges[edge_pop]
+    struct = bp.Circuit(struct_config).edges[edge_pop]
+
+    node_types = edges.source.get(properties=[node_type])[node_type]
+
+    tgt_types = {node_type: node_types[tgt_nodes].unique()}
+    all_previous_edges = edges.afferent_edges(tgt_types, properties=allproperties(edges))
+    all_previous_edges['src_type'] = node_types[all_previous_edges['@source_node']].values
+    all_previous_edges['tgt_type'] = node_types[all_previous_edges['@target_node']].values
+    prev_edges_by_pathway = all_previous_edges.groupby(['src_type', 'tgt_type'])
+    shmem['pe_by_pw'] = prev_edges_by_pathway
+    del all_previous_edges
+    
     edges_table = edges.afferent_edges(tgt_nodes, properties=allproperties(edges))
     if len(edges_table) == 0:
         _empty(output).touch()
@@ -101,37 +110,89 @@ def _rewire_to_tgids(edges, struct, tgt_nodes, normalized_rates, output, pre_typ
     print("restricted")
     assert all(np.isin(edges_table['@target_node'], tgt_nodes))
     assert all(np.isin(struct_table['@target_node'], tgt_nodes))
-    
-    edges_table['source_type'] = pre_types[edges_table['@source_node']].values
-    struct_table['source_type'] = pre_types[struct_table['@source_node']].values
 
-    print("grouping")
-    activity =_load_activity(normalized_rates)
-    args = _group_source(edges_table, activity, struct_table)
-    del struct_table
-    del edges_table
 
-    aff_edges = Pool().map(_rewire_pathway_multi, [(a + (structural_constraint,)) for a in args])
+    activity = _load_activity(normalized_rates)
 
-    return pd.concat(aff_edges)
+    # connprob_table = pd.read_feather(connprob_table).set_index(['src_type', 'tgt_type', 'napp'])['0']
+    nsyn_table = pd.read_feather(nsyn_table)
+
+    num_subchunks = 72
+    tgid_chunks = pd.Series(pd.cut(tgt_nodes, num_subchunks), index=tgt_nodes)
+    print(tgid_chunks)
+    edges_table['chunk'] = tgid_chunks[edges_table['@target_node'].values].values
+    struct_table['chunk'] = tgid_chunks[struct_table['@target_node'].values].values
+    edges_chunks = edges_table.groupby('chunk')
+    struct_chunks = struct_table.groupby('chunk')
+
+        
+    print("preparing parallelization")
+    args = [
+        (edges_chunks.get_group(chunk), struct_chunks.get_group(chunk),
+         activity, nsyn_table, node_types)
+        for chunk in tqdm(tgid_chunks.unique())]
+    print(len(args), "chunks", "parallelized")
+    print(shmem)
+    pool = Pool(72)
+    if parallel:
+        aff_edges = [e for e in tqdm(pool.imap(_rewire_to_tgids_multi, args, chunksize=16))]
+    else:
+        aff_edges = [_rewire_to_tgids_multi(a) for a in tqdm(args)]
+    print("Concatenate and save")
+    aff_edges = pd.concat(aff_edges, axis=0).sort_values(['@target_node', '@source_node']).reset_index(drop=True)
+    aff_edges['edge_type_id'] = 0
+    if len(aff_edges) > len(edges_table) * 1.5:
+        print("???", len(aff_edges), len(edges_table), len(aff_edges) / len(edges_table))
+        
+    aff_edges.drop(columns=['chunk', 'src_type', 'tgt_type']).reset_index(drop=True).rename(columns={'@source_node': 'source_node_id', '@target_node': 'target_node_id'}).to_parquet(output)
+
 
 
 def _rewire_to_tgids_multi(args):
-    return _rewire_to_tgids(*args)
+    prev_table, struct_table, normalized_rates, nsyn_table, node_types = args
+    print(shmem)
+    # use copy-on-write to conserve memory
+    prev_by_pw = shmem['pe_by_pw']
+    n_appositions = _collapse_connections(struct_table)['nsyn']
+    rcorr = _calculate_response_correlation(normalized_rates, n_appositions.index)
+    return _rewire_based_on_rcorr(
+        prev_table,
+        rcorr,
+        n_appositions,
+        DELAY_MODEL,
+        struct_table,
+        nsyn_table,
+        node_types,
+        prev_by_pw
+    )
 
 
 def allproperties(edges):
     return list(edges.property_names)
 
 
-class RewireToType(luigi.Task):
+class NormalizedRFs(luigi.Task):
+    """Calculated by the script RF_overlap.ipynb"""
+
+    def run(self):
+        pass
+
+    def output(self):
+        return Path(__file__).parent.parent / 'receptive_fields_normalized_5_degrees.feather'
+
+    def complete(self):
+        return self.output().exists()
+
+
+class RewireToTgids(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
     output_path = luigi.Parameter()
-    post_type = luigi.Parameter()
-    pre_types = luigi.Parameter()
-    structural_constraint = luigi.Parameter()
+    fromtgid = luigi.IntParameter()
+    totgid = luigi.IntParameter()
+    pathway_type = luigi.Parameter()
+    nsyn_table = luigi.Parameter()
     account = luigi.Parameter(default='proj148')
     edge_pop = luigi.Parameter(default="VISp_neurons__VISp_neurons__chemical_synapse") # TODO: shouldn't be necessary
     # must be a task that outputs normalized firing rates
@@ -140,16 +201,23 @@ class RewireToType(luigi.Task):
     def requires(self):
         return self.clone(self.sim_correlation_task)
 
+    @property
+    def tgids(self):
+        return [int(tg) for tg in np.arange(self.fromtgid, self.totgid+1)]
+
     def filename(self):
-        return f"to-{list(self.post_type.values())[0]}-{self.structural_constraint}"
+        return f"to-{str(np.max(self.tgids)).zfill(9)}"
     
     def run(self):
+        print("RUNNING")
         script = Path(__file__).parent / 'scripts' / 'run_pathway_rewiring.py'
+        #script = Path(__file__).parent / 'bash_scripts' / 'rewire.sbatch'
         normalized_rates = self.requires().output()
         self.output().parent.parent.mkdir(exist_ok=True)
+        #\'{json.dumps(list(self.tgids))}\'
         self.output().parent.mkdir(exist_ok=True)
-        cmd = (f'srun --account=proj148 --mem=0 --time=8:00:00 --exclusive --partition=prod python {script} ' +
-               f'{self.circuit_config_path} {self.struct_config_path} \'{json.dumps(self.post_type)}\' \'{json.dumps(self.pre_types)}\' {self.edge_pop} {self.output()} {normalized_rates} {self.structural_constraint}' +
+        cmd = (f'srun --account=proj148 --mem=0 --time=24:00:00 --exclusive --partition=prod python {script} ' +
+               f'{self.circuit_config_path} {self.struct_config_path} {self.fromtgid} {self.totgid} {self.edge_pop} {self.output()} {normalized_rates} {self.nsyn_table} {self.pathway_type}' +
                f' &> {self.filename()}.log'
         )
         print("running: ", cmd)
@@ -169,28 +237,27 @@ class RewireBasedOnRCorr(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
     struct_config_path = luigi.Parameter()
-    pathway_type = luigi.Parameter(default='mtype')
-    structural_constraint = luigi.Parameter(default='min')
+    pathway_type = luigi.Parameter()
+    nsyn_table = luigi.Parameter()
     account = luigi.Parameter(default='proj148')
     edge_pop = luigi.Parameter(default="VISp_neurons__VISp_neurons__chemical_synapse") # TODO: shouldn't be necessary
+    sim_correlation_task = luigi.TaskParameter(default=AnalyzeNaturalImages)
     
     def requires(self):
-        pathways = _default_pathways(self)
-        pathways_pre = pd.DataFrame([pathway[0] for pathway in pathways])
-        pathways_post = pd.DataFrame([pathway[1] for pathway in pathways])
+        tgt_nodes = bp.Circuit(self.circuit_config_path).edges[self.edge_pop].target.ids()
+        chunk_size = 720
+        chunks = np.array_split(tgt_nodes, max(1, len(tgt_nodes)//chunk_size))
         return (
             self.clone(
-                RewireToType,
-                post_type={self.pathway_type: post},
-                pre_types=[dict(**p) for _, p in pre.iterrows()],
-                structural_constraint=self.structural_constraint,
+                RewireToTgids,
+                fromtgid=int(np.min(chunk)),
+                totgid=int(np.max(chunk)),
                 output_path=self.output_path)
-            for post, pre in pathways_pre.groupby(pathways_post[self.pathway_type])
-        )
+            for chunk in chunks)
 
     @property
     def output_path(self):
-        return Path(self.circuit_config_path).parent / f"rewiring_by_{self.pathway_type}_struct{self.structural_constraint}"
+        return Path(self.circuit_config_path).parent / f"rewiring_by_{self.pathway_type}_{self.sim_correlation_task.__name__}"
     
     def output(self):
         return Path(self.output_path) / 'edges.h5', Path(self.output_path) / 'circuit_config.json'

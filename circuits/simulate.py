@@ -57,7 +57,7 @@ class CreateNaturalImagesStimulus(luigi.Task):
 class _RunNaturalImagesSimulation(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
-    n_sims = luigi.IntParameter(default=4)
+    n_sims = luigi.IntParameter(default=16)
     
     def requires(self):
         return (
@@ -82,7 +82,7 @@ class _RunNaturalImagesSimulation(luigi.Task):
 
     @property
     def sim_path(self):
-        return Path(self.circuit_config_path).parent / 'simulations' / 'natural-images'
+        return Path(self.circuit_config_path).parent / 'simulations' / 'natural-images-test'
 
     @property
     def stim_paths(self):
@@ -100,6 +100,7 @@ class CreateNaturalImagesAnalyzerConfig(luigi.Task):
     circuit_config_path = luigi.Parameter()
     output_path = luigi.Parameter()
     node_pop_name = luigi.Parameter(default='VISp_neurons')
+    n_sims = luigi.IntParameter(default=4)
 
     def requires(self):
         return self.clone(_RunNaturalImagesSimulation)
@@ -156,6 +157,7 @@ class CreateNaturalImagesAnalyzerConfig(luigi.Task):
 class NaturalImagesSimulation(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
+    n_sims = luigi.IntParameter(default=4)
 
     def requires(self):
         return self.clone(
@@ -164,7 +166,7 @@ class NaturalImagesSimulation(luigi.Task):
 
     # TODO: duplicate logic
     def output(self):
-        return Path(self.circuit_config_path).parent / "simulations" / "natural-images" / "etl" / "config.json"
+        return Path(self.circuit_config_path).parent / "simulations" / "natural-images-test" / "etl" / "config.json"
 
     def complete(self):
         return self.output().exists()
@@ -502,8 +504,8 @@ class CreateCircularGratingsStimulus(luigi.Task):
                 stimulus, output_path)
 
     def _iter_sims(self):
-        stim_center_radii = [2.5, 7.5, 15, 50, 10, 20, 10, 20]
-        stim_surround_radii = [0, 0, 0, 0, 0, 0, 0, 60, 60]
+        stim_center_radii = [2.5, 5, 7.5, 10, 12.5, 15, 20, 25, 30, 40, 50, 60, 7.5, 10, 20]  # [2.5, 7.5, 15, 50, 10, 20, 10, 20]
+        stim_surround_radii = [0, 0,   0,  0,    0,  0,  0,  0,  0,  0,  0,   0, 60, 60, 60]
         for stim_center, stim_surround in zip(stim_center_radii, stim_surround_radii):
             name = f"{stim_center}_{stim_surround}"
             yield stim_center, stim_surround, Path(self.stim_path) / name
@@ -654,7 +656,7 @@ class CircularGratings(luigi.WrapperTask):
 
 
 # TODO: should this be in VCA?
-class SingleGratingVClampIsyn(luigi.Task):
+class MultiGratingVClampIsyn(luigi.Task):
 
     circuit_config_path = luigi.Parameter()
 
@@ -664,7 +666,7 @@ class SingleGratingVClampIsyn(luigi.Task):
 
     @property
     def sim_path(self):
-        return Path(self.circuit_config_path).parent / 'simulations' / 'thalamocortical_calibration'
+        return Path(self.circuit_config_path).parent / 'simulations' / 'thalamocortical-calibration'
     
     def run(self):
         from vision_analyses import terms
@@ -672,12 +674,12 @@ class SingleGratingVClampIsyn(luigi.Task):
             name="Single VClamp grating",
             attrs={'blue_config_template': 'visual_stimulus_nolocal_vclamp.tmpl',
                    'path_prefix': str(self.sim_path.parent.resolve()),
-                   "duration": 2500,
+                   "duration": 1000,
                    "lgn_dir": self.lgn_dir,
                    "lgn_population": "LGd_neurons",
                    terms.VISUAL_STIMULUS: "drifting grating",
                    terms.START_TIME: 500,
-                   terms.END_TIME: 2500,
+                   terms.END_TIME: 1500,
                    terms.SPATIAL_FREQUENCY: 0.04,
                    terms.CONTRAST: 1,
                    terms.ANGLE_AZIMUTH: 240,
@@ -685,14 +687,14 @@ class SingleGratingVClampIsyn(luigi.Task):
                    terms.FRAME_RATE: 1000,
                    terms.HORIZONTAL_RESOLUTION: 240,
                    terms.VERTICAL_RESOLUTION: 120,
-                   terms.ORIENTATION: 0,
                    terms.DRIFT_SPEED: 0.05},
-            coords={"Trial_num": [0]},
+            coords={"Trial_num": [0],#, 1, 2],
+                    terms.ORIENTATION: [0, 45, 90, 135, 180, 225, 270, 315]},
             config_id=str(self.sim_path.name),
             post_processors=["vision_analyses.post_processors.do"],
             time="8:00:00",
             exclusive=True,
-            module_archive="archive/2024-02",
+            module_archive="archive/2024-05",
             modules="py-mpi4py py-bbp-workflow py-visual-cortex-analysis/0.2.3",
             circuit_config_path=self.circuit_config_path,
             cpus_per_task=1)
@@ -800,7 +802,7 @@ class _DepScanSim(luigi.Task):
 
     def run(self):
         from vision_analyses import terms
-        dur = 2000
+        dur = 1500
         gen_sim_campaign_params=dict(
             name="dep-scan",
             attrs={'blue_config_template': 'visual_stimulus_depscan.tmpl',
@@ -821,7 +823,9 @@ class _DepScanSim(luigi.Task):
                    terms.ORIENTATION: 0,
                    terms.DRIFT_SPEED: 0.05},
             coords={"Trial_num": [0],
-                    "depol_mean": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], #40, 45, 50, 55, 60, 80, 100], #[5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 80, 100],
+                    "depol_mean": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+                    "fs_ratio": [0.01, 0.1, 0.5],
+                    #40, 45, 50, 55, 60, 80, 100], #[5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 80, 100],
                     "ca": [1.0],},
             config_id=str(self.sim_path.name),
             param_processors=['ou_std_from_ro.ou'],

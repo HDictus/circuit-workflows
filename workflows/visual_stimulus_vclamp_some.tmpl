@@ -1,0 +1,54 @@
+{
+    "version": 1,
+    "network": "$circuit_config",
+    "target_simulator": "CORENEURON",
+    "node_set": "SM-center-300um",
+    "run": {
+        "dt": 0.025,
+        "forward_skip": 5001,
+        "random_seed": $Trial_num,
+        "tstop": $duration
+    },
+    "output": {
+        "output_dir": "reporting",
+        "spikes_file": "spikes.h5"
+    },
+
+    "inputs": {
+        "LGNSpikes": {
+            "input_type": "spikes",
+            "spike_file": "lgn_spikes.h5",
+            "delay": 0,
+            "duration": $duration,
+            "module": "synapse_replay",
+            "node_set": "VISp"
+        },
+        "voltageclamp": {
+            "module": "seclamp",
+            "input_type": "voltage_clamp",
+            "voltage": -70,
+            "delay": 0,
+            "duration": $duration,
+            "node_set": "SM-center-2deg"
+        }
+    },
+    "reports": {
+        "soma_i": {
+            "cells": "SM-center-2deg",
+            "type": "summation",
+            "variable_name": "SEClamp",
+            "dt": 1,
+            "sections": "soma",
+            "start_time": 0,
+            "end_time": $duration
+        },
+        "soma_v": {
+            "cells": "SM-center-300um",
+            "type": "compartment",
+            "variable_name": "v",
+            "dt": 1,
+            "start_time": 0,
+            "end_time": 2500
+        }
+    }
+}

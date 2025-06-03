@@ -164,6 +164,8 @@ def create_cluster_config(account):
 
 def create_s2f_calibration_dicts(bioname_path, region, hemisphere):
     """Create the list of dict that goes in s2f.yaml for given region, hemisphere"""
+    tgt_300 = "SM-column-300um" #"{region}@{hemisphere}-central_column-300.0um"
+    tgt_100 = "SM-column-100um"
     return [
         {
             "estimate_syns_con": {
@@ -171,9 +173,9 @@ def create_s2f_calibration_dicts(bioname_path, region, hemisphere):
                 "formula_ee": "1.5 * n",
                 "max_value": 25.0,
                 "sample": {
-                    "post": f"{region}@{hemisphere}-central_column-300.0um",
+                    "post": f,
                     "pre": f"{region}@{hemisphere}-central_column-300.0um",
-                    "size": 1000
+                    "size": 10000
                 }
             }
         },

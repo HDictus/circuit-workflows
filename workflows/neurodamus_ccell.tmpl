@@ -1,0 +1,64 @@
+{
+    "version": 1,
+    "network": "$circuit_config",
+    "target_simulator": "CORENEURON",
+    "node_set": "SM-center-2deg",
+    "run": {
+        "dt": 0.025,
+        "forward_skip": 5001,
+        "random_seed": 0,
+        "tstop": $duration
+    },
+    "output": {
+        "output_dir": "reporting",
+        "spikes_file": "spikes.h5"
+    },
+    "connection_overrides": [
+        {
+            "name": "disconnect",
+            "source": "VISp",
+            "target": "VISp",
+            "delay": 0.0,
+            "weight": 0.0
+        }
+    ],
+    "inputs": {
+        "const": {
+            "module": "linear",
+            "input_type": "current_clamp",
+            "delay": 0,
+            "amp_start": $const_amp,
+            "node_set": "VISp",
+            "duration": $duration
+        },
+        "pulse": {
+            "module": "pulse",
+            "amp_start": $pulse_amp,
+            "input_type": "current_clamp",
+            "delay": 0,
+            "width": $width,
+            "frequency": $freq,
+            "node_set": "VISp",
+            "duration": $duration
+        },
+        "noise": {
+            "module": "noise",
+            "input_type": "current_clamp",
+            "mean": 0,
+            "variance": $noise,
+            "delay": 0,
+            "duration": $duration,
+            "node_set": "VISp"
+        }
+    },
+    "reports": {
+        "soma_v": {
+            "cells": "SM-center-300um",
+            "type": "compartment",
+            "variable_name": "v",
+            "dt": 1,
+            "start_time": 0,
+            "end_time": 2500
+        }
+    }
+}
