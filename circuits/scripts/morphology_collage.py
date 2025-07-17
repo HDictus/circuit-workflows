@@ -12,7 +12,7 @@ from scipy.spatial.transform import Rotation
 from tqdm import tqdm
 
 
-def morphology_collage(circuit_config: Path, output_dir: Path="None", nodes: Path=None):
+def morphology_collage(circuit_config: Path, output_dir: Path="None", nodes: Path=None, npop="VISp_neurons"):
     """Generate a figure showing morphology and laminar structure for
     each mtype in the circuit.
     

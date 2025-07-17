@@ -17,7 +17,7 @@ import numpy as np
 import analysis_neuro.analyses as ana
 from analysis_neuro import io
 import bluebrain_models
-import fz_td_recipe
+#import fz_td_recipe
 from lazy import lazy
 
 
@@ -216,7 +216,7 @@ class RewireToTgids(luigi.Task):
         self.output().parent.parent.mkdir(exist_ok=True)
         #\'{json.dumps(list(self.tgids))}\'
         self.output().parent.mkdir(exist_ok=True)
-        cmd = (f'srun --account=proj148 --mem=0 --time=24:00:00 --exclusive --partition=prod python {script} ' +
+        cmd = (f'srun --time=24:00:00  --cpus-per-task=72 --ntasks=1 --nodes=1 .venv/bin/python {script} ' +
                f'{self.circuit_config_path} {self.struct_config_path} {self.fromtgid} {self.totgid} {self.edge_pop} {self.output()} {normalized_rates} {self.nsyn_table} {self.pathway_type}' +
                f' &> {self.filename()}.log'
         )
@@ -264,17 +264,26 @@ class RewireBasedOnRCorr(luigi.Task):
     
     def run(self):
         edges = bp.Circuit(self.circuit_config_path).edges[self.edge_pop]
-        from connectome_manipulator.connectome_manipulation.converters import parquet_to_sonata
         out_edges, out_config = self.output()
-        nodes = (_nodes_to_series(edges.source), _nodes_to_series(edges.target))
-        parquet_to_sonata(
-           Path(self.output_path) / 'parquet',
-           out_edges,
-           nodes,
-           'hh',
-           keep_parquet=True,
-           population_name=self.edge_pop
+        parquet_to_sonata = str(Path(__file__).parent / 'scripts' / 'parquet_to_sonata.py')
+        subprocess.run(
+            [
+                'srun', 
+                '--pty',
+                '--time=1:00:00', 
+                '--qos=hugemem',
+                '--partition=hugemem',
+                '--cpus-per-task=8',
+                '--ntasks=1',
+                '.venv/bin/python',
+                f'{parquet_to_sonata}',
+                str(Path(self.output_path) / 'parquet'),
+                str(out_edges),
+                self.edge_pop,
+            ],
+            check=True,
         )
+
         config = json.loads(Path(self.circuit_config_path).read_text())
         config['networks']['edges'][0]['edges_file'] = str(out_edges)
         prev_base = Path(config['manifest']['$BASE_DIR'])

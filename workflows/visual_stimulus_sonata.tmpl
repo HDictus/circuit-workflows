@@ -2,7 +2,7 @@
     "version": 1,
     "network": "$circuit_config",
     "target_simulator": "CORENEURON",
-    "node_set": "SM-center-500um",
+    "node_set": "SM-center-300um",
     "run": {
         "dt": 0.025,
         "forward_skip": 5001,
@@ -132,7 +132,7 @@
             "reversal": 0,
             "tau": 2.7,
             "mean_percent": 5.0,
-            "sd_percent": 0.005,
+            "sd_percent": 2.0,
             "node_set": "L4_EXC",
             "module": "relative_ornstein_uhlenbeck",
             "duration": $duration

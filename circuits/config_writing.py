@@ -1,6 +1,6 @@
 """Methods for creating configurations for circuit building and calibration."""
 from pathlib import Path
-from bluepy_configfile.configfile import BlueConfigFile
+#from bluepy_configfile.configfile import BlueConfigFile
 import bluepysnap as bp
 import json
 import yaml

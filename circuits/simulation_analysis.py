@@ -1,6 +1,6 @@
 from blueetl.analysis import MultiAnalyzer
 import luigi
-from nancorrmp.nancorrmp import NaNCorrMp
+#from nancorrmp.nancorrmp import NaNCorrMp
 from pathlib import Path
 import itertools
 import json
