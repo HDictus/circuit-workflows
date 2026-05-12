@@ -26,7 +26,7 @@ class DownloadImageNette(luigi.Task):
         vision_analyses.stimuli.natural_images.download_imagenette(self.data_path)
 
 
-class CreateNaturalImagesStimulus(luigi.Task):
+class CreateNaturalImagesStimulus(luigi.Task):  
 
     stimulus_path = luigi.Parameter()
     n_images = luigi.IntParameter(default=20)

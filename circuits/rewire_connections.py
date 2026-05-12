@@ -17,6 +17,8 @@ import numpy as np
 import analysis_neuro.analyses as ana
 from analysis_neuro import io
 import bluebrain_models
+from analysis_neuro import terms
+import blueetl_core
 #import fz_td_recipe
 from lazy import lazy
 
@@ -182,6 +184,111 @@ class NormalizedRFs(luigi.Task):
 
     def complete(self):
         return self.output().exists()
+
+class NestNISim(luigi.Task):
+
+    circuit_config_path =luigi.Parameter()
+
+    def run(self):
+        self.output()
+    
+    def calibrated_nest_circuit(self):
+        return Path(self.circuit_config_path).parent / 'nest-version' / 'fully_calibrated' / 'circuit_config.json'
+
+    def output(self):
+        return bluebrain_models.BBPCircuit(self.calibrated_nest_circuit(), simulator='NEST').simulations(
+            {terms.STIMULUS: pd.DataFrame({
+                terms.VISUAL_STIMULUS: 'natural-images',
+                terms.ANGLE_AZIMUTH: [(-120, 120)],
+                terms.ANGLE_ELEVATION: [(-60, 60)]
+                }, index=[0]).pointer()}
+        )['path'].iloc[0] / 'output_spikes.parquet'
+
+
+def normalize_response(spike_counts):
+    grp_by_gid = spike_counts.reset_index().groupby('gid')['rate']
+    mean = grp_by_gid.mean()
+    std = grp_by_gid.std()
+    centered = spike_counts - mean
+    normalized = centered / std
+    missing = np.isnan(normalized)
+    print(missing.mean(), "fraction of cells that are silent")
+    normalized[missing] = np.random.normal(size=missing.sum())
+    normalized = normalized.reset_index()
+    return normalized
+
+
+class NormalizedNINestSim(luigi.Task):
+    
+    circuit_config_path = luigi.Parameter()
+
+    def requires(self):
+        return self.clone(NestNISim)
+
+    def input(self):
+        return self.requires().output()
+
+    def output(self):
+        return self.input().parent / 'normalized_rates.feather'
+
+    def run(self):
+        spikes = pd.read_parquet(self.input())
+        spikes = spikes.etl.q({'population': 'VISp_neurons'})
+        spikes = spikes.rename(columns={'node_id': 'gid'})
+        time = spikes['timestamps']
+        windows = np.arange(0, time.max()+200, 200)
+        winlabels = np.arange(len(windows))
+        spikes['window'] = pd.cut(times, bins=windows, labels=winlabels)
+        allgids = bp.Circuit(self.circuit_config_path).nodes['VISp_neurons'].ids()
+        full_index = pd.MultiIndex.from_product(
+            (allgids, [0], winlabels),
+            names=['gid', 'simulation_id', 'window'])
+        spike_counts = pd.Series(0, full_index, name='rate')
+        spike_counts_nonzero = spikes.assign(simulation_id=0).groupby(['gid', 'simulation_id', 'window'])['timestamps'].count()
+        spike_counts.loc[spike_counts_nonzero] = spike_counts_nonzero
+        normalized = normalize_response(spike_counts)
+        normalized.to_feather(self.output())
+
+
+class NestDGSim(luigi.Task):
+
+    circuit_config_path =luigi.Parameter()
+
+    def run(self):
+        self.paths()
+
+    def paths(self):
+        return bluebrain_models.BBPCircuit(self.calibrated_nest_circuit(), simulator='NEST').simulations(
+            ana.siegle_osi_2019.parameters.iloc[0][[terms.STIMULUS]]
+        )['path']
+    
+    def calibrated_nest_circuit(self):
+        return Path(self.circuit_config_path).parent / 'nest-version' / 'fully_calibrated' / 'circuit_config.json'
+
+    def output(self):
+        return self.paths().iloc[0].parent.parent / 'summary.parquet'
+
+
+class NormalizedDGNestSim(luigi.Task):
+    
+    circuit_config_path = luigi.Parameter()
+
+    def requires(self):
+        return self.clone(NestDGSim)
+
+    def input(self):
+        return self.requires().output()
+
+    def output(self):
+        return self.input().parent / 'normalized_rates.feather'
+
+    def run(self):
+        summary = pd.read_parquet(self.input())
+        summary = summary.rename(columns={'node_id': 'gid', 'sim': 'simulation_id'})
+        summary['window'] = 0
+        spike_counts = summary.groupby(['gid', 'simulation_id', 'window'])['rate'].mean()
+        normalized = normalize_response(spike_counts)
+        normalized.to_feather(self.output())
 
 
 class RewireToTgids(luigi.Task):
